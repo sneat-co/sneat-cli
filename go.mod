@@ -11,7 +11,7 @@ require (
 	cloud.google.com/go/firestore v1.29.2
 	github.com/bots-go-framework/bots-go-core v0.3.7
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/dal-go/dalgo v0.104.0
+	github.com/dal-go/dalgo v0.104.1
 	github.com/dal-go/dalgo2firestore v0.11.4
 	github.com/dal-go/dalgo2openvaultdb v0.4.18
 	github.com/dal-go/record v0.1.5
