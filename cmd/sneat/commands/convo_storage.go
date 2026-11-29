@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	dalgo2openvaultdb "github.com/dal-go/dalgo2openvaultdb"
+	"github.com/sneat-co/sneat-go-core/sneatmemdb"
 )
 
 // Env vars selecting the datastore behind the convo sandbox. Facades stay
@@ -24,17 +24,15 @@ const (
 // "openvaultdb" targets a running `ovdb serve` instance and persists between
 // runs.
 //
-// This builds the in-memory DB via dalgo2memory.New(FirestoreProfile())
-// directly rather than sneat-go-core's sneatcoretesting.NewInMemoryTestDB:
-// this is a live CLI command path (the convo sandbox), not a test, and
-// sneatcoretesting is documented as test-only infrastructure — its own
-// package doc scopes it to that use. The chosen profile still emulates the
-// fleet's production backend (Firestore), matching sneatcoretesting's
-// default.
+// This builds the in-memory DB via sneat-go-core's sneatmemdb.New() rather
+// than sneatcoretesting.NewInMemoryTestDB: this is a live CLI command path
+// (the convo sandbox), not a test, and sneatcoretesting is documented as
+// test-only infrastructure. sneatmemdb uses the same Sneat (Firestore)
+// profile as sneatcoretesting, emulating the fleet's production backend.
 func resolveSandboxDB() (dal.DB, error) {
 	switch storage := os.Getenv(envSneatStorage); storage {
 	case "", "memory":
-		return dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil
+		return sneatmemdb.New(), nil
 	case "openvaultdb":
 		url := os.Getenv(envOpenvaultdbURL)
 		if url == "" {
