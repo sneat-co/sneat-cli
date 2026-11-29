@@ -3,7 +3,7 @@ package commands
 import (
 	"testing"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 // resolveSandboxDB is env-driven and has no filesystem/network dependency at
@@ -20,7 +20,7 @@ func TestResolveSandboxDB_DefaultIsMemory(t *testing.T) {
 	if db == nil {
 		t.Fatal("expected a non-nil DB")
 	}
-	if db.Adapter().Name() != dalgo2memory.New(dalgo2memory.FirestoreProfile()).Adapter().Name() {
+	if db.Adapter().Name() != sneatcoretesting.NewInMemoryTestDB().Adapter().Name() {
 		t.Errorf("expected an in-memory adapter, got %q", db.Adapter().Name())
 	}
 }
