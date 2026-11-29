@@ -110,8 +110,8 @@ github.com/dal-go/dalgo2http v0.4.0 h1:vtkwd8x88kP4XLEZCt7kTFa5xJfQojJWJRKBHGEBg
 github.com/dal-go/dalgo2http v0.4.0/go.mod h1:9D70F2oimIPSz9r5iKki5xuepReCAMSSla9TmgmuVcs=
 github.com/dal-go/dalgo2mysql v0.2.2 h1:RLilKnl+6FBncKQ6SThVumNifwvNX0KBn0GccZe8UdQ=
 github.com/dal-go/dalgo2mysql v0.2.2/go.mod h1:R4gD1rMSghwfw06inlSMKW/AnJGvyiQqydLIciKp+PI=
-github.com/dal-go/dalgo2openvaultdb v0.4.18 h1:jsL5LWxEDEkhpjOpfir2Ifb7BLCMHAlasD3s4rt+Q08=
-github.com/dal-go/dalgo2openvaultdb v0.4.18/go.mod h1:iEtRsCI1vb2EwZXvcGbkQ0F1vxbnF5Kvkl1TwkNQqO8=
+github.com/dal-go/dalgo2openvaultdb v0.4.19 h1:aaSwKk9VRu4k7RlmxYLy0c15M68xk9n/zs4/BSX5R/E=
+github.com/dal-go/dalgo2openvaultdb v0.4.19/go.mod h1:iEtRsCI1vb2EwZXvcGbkQ0F1vxbnF5Kvkl1TwkNQqO8=
 github.com/dal-go/dalgo2postgres v0.9.4 h1:WMki+YsCbzwnl4mCU70Og3DzQWJfqzlCPZVf2beypVI=
 github.com/dal-go/dalgo2postgres v0.9.4/go.mod h1:Z9tl9l/M/A90UrKKuEWnCzOoP3U66oV7dQkUJ4A6A+Q=
 github.com/dal-go/dalgo2sql v0.29.7 h1:IPTLI3TP/WY9ldusfgIGNP7Zcmwle1Y9dDaA/7+e6A8=
@@ -294,8 +294,8 @@ github.com/strongo/aichat v0.15.7 h1:Ms5ScwsGmwbTGkflbVo9ohkd9/3bhwN2jTvSOLzJn+s
 github.com/strongo/aichat v0.15.7/go.mod h1:kTdPrzkn+Q20tuoWhA9RO3PfqjKrlqYOJ9Eu60XtwFI=
 github.com/strongo/analytics v0.2.13 h1:PX6hryuEebeiDjbJcTVUZkgKilaRCjcK7e2qYfkICoE=
 github.com/strongo/analytics v0.2.13/go.mod h1:W4aWOQ2crlGOLsRncKxpoflfbNqkoXA8BR1XHdSI7/8=
-github.com/strongo/buildinfo v0.3.6 h1:hlzRuAouvfJ3NVTcGZ/VFOGDnMuBXSeYdzOBzx+xcmg=
-github.com/strongo/buildinfo v0.3.6/go.mod h1:JpxZ3Jku81LJC1RNIqCNYwguDzLk90eemxUXx4JnSlA=
+github.com/strongo/buildinfo v0.3.7 h1:NkWgjGfbMf4OoPQiMA8IF5JvZ3Gx3kejuDnXvCfEhrs=
+github.com/strongo/buildinfo v0.3.7/go.mod h1:JpxZ3Jku81LJC1RNIqCNYwguDzLk90eemxUXx4JnSlA=
 github.com/strongo/cli-helpers v0.27.2 h1:jPXdqfK1N7XfOHOAqk03tSGZmoUShs7sB1YW+Jpb2+w=
 github.com/strongo/cli-helpers v0.27.2/go.mod h1:2eUFIkQELgeWLeYz9g3hKer+Kcf+3vnAzHMOPDE7ItA=
 github.com/strongo/decimal v0.1.3 h1:zV6cF1bNv5YlPaDZDk2St3oQQUkyUxrhlnSHNWpq7Ms=

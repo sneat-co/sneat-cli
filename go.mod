@@ -13,7 +13,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/dal-go/dalgo v0.104.1
 	github.com/dal-go/dalgo2firestore v0.11.4
-	github.com/dal-go/dalgo2openvaultdb v0.4.18
+	github.com/dal-go/dalgo2openvaultdb v0.4.19
 	github.com/dal-go/record v0.1.5
 	github.com/sneat-co/calendarius/backend v0.11.7
 	github.com/sneat-co/contactus/backend v0.6.0
@@ -26,7 +26,7 @@ require (
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
 	github.com/strongo/aichat v0.15.7
-	github.com/strongo/buildinfo v0.3.6
+	github.com/strongo/buildinfo v0.3.7
 	github.com/strongo/cli-helpers v0.27.2
 	github.com/strongo/deviceauth v0.2.2
 	github.com/strongo/strongoapp v0.31.74
