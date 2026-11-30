@@ -11,9 +11,9 @@ require (
 	cloud.google.com/go/firestore v1.29.2
 	github.com/bots-go-framework/bots-go-core v0.3.8
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/dal-go/dalgo v0.104.1
-	github.com/dal-go/dalgo2firestore v0.11.4
-	github.com/dal-go/dalgo2openvaultdb v0.4.19
+	github.com/dal-go/dalgo v0.104.2
+	github.com/dal-go/dalgo2firestore v0.11.5
+	github.com/dal-go/dalgo2openvaultdb v0.4.20
 	github.com/dal-go/record v0.1.5
 	github.com/sneat-co/calendarius/backend v0.11.7
 	github.com/sneat-co/contactus/backend v0.6.0
@@ -84,7 +84,6 @@ require (
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/kr/text v0.2.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
