@@ -11,10 +11,10 @@ require (
 	cloud.google.com/go/firestore v1.29.2
 	github.com/bots-go-framework/bots-go-core v0.3.8
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/dal-go/dalgo v0.104.2
+	github.com/dal-go/dalgo v0.104.3
 	github.com/dal-go/dalgo2firestore v0.11.5
 	github.com/dal-go/dalgo2openvaultdb v0.4.20
-	github.com/dal-go/record v0.1.5
+	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/sneat-co/calendarius/backend v0.23.15
 	github.com/sneat-co/contactus/backend v0.13.5
 	github.com/sneat-co/listus/backend v0.1.18
@@ -25,9 +25,9 @@ require (
 	github.com/sneat-co/sneat-go-core v0.87.3
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
-	github.com/strongo/aichat v0.15.7
-	github.com/strongo/buildinfo v0.3.7
-	github.com/strongo/cli-helpers v0.27.2
+	github.com/strongo/aichat v0.15.8
+	github.com/strongo/buildinfo v0.3.9
+	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.2
 	github.com/strongo/strongoapp v0.31.75
 	github.com/tuigoff/tuigoff v0.8.1
@@ -52,7 +52,7 @@ require (
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
-	github.com/bits-and-blooms/bitset v1.24.6 // indirect
+	github.com/bits-and-blooms/bitset v1.29.0 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.2 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/catppuccin/go v0.3.0 // indirect
