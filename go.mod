@@ -29,7 +29,7 @@ require (
 	github.com/strongo/buildinfo v0.3.7
 	github.com/strongo/cli-helpers v0.27.2
 	github.com/strongo/deviceauth v0.2.2
-	github.com/strongo/strongoapp v0.31.74
+	github.com/strongo/strongoapp v0.31.75
 	github.com/tuigoff/tuigoff v0.8.1
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/term v0.48.0
