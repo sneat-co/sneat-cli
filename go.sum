@@ -103,8 +103,8 @@ github.com/crediterra/money v0.4.2 h1:jywtH44L+BwPV3Yy+VxAmvk18eayaUXfVxvz1dnk5w
 github.com/crediterra/money v0.4.2/go.mod h1:v1LjiUrGIVmK0L070iz4ghVDhqVGiyd9vNX0XJOLGak=
 github.com/dal-go/dalgo v0.104.3 h1:IoqC7ZgpUOlaAGOUJ7sa5aUzq+8x+D8/SqVPtlbN4NM=
 github.com/dal-go/dalgo v0.104.3/go.mod h1:uRYO5WFL6m3Kcx2oc+8u64/vNxL6sm9tEkoGH0y9r4Y=
-github.com/dal-go/dalgo2firestore v0.11.5 h1:OOcG9K2lQk7tEgEuCYiQPFnh5K+o/IUkF5XlqR2jT8c=
-github.com/dal-go/dalgo2firestore v0.11.5/go.mod h1:0DoLwSzm2pap1ufjWx/gu0sji9AA+KgRQjJboEAWjLQ=
+github.com/dal-go/dalgo2firestore v0.11.6 h1:n3lOa6HYfPsE4xpekkfQ4HAuRhSe/rRyJmcuU0AyNgE=
+github.com/dal-go/dalgo2firestore v0.11.6/go.mod h1:1q+b3W98Gn24UCbrDnFql5G5wKLh8Jj3Jv+fWirRjVE=
 github.com/dal-go/dalgo2http v0.4.0 h1:vtkwd8x88kP4XLEZCt7kTFa5xJfQojJWJRKBHGEBg0k=
 github.com/dal-go/dalgo2http v0.4.0/go.mod h1:9D70F2oimIPSz9r5iKki5xuepReCAMSSla9TmgmuVcs=
 github.com/dal-go/dalgo2mysql v0.2.2 h1:RLilKnl+6FBncKQ6SThVumNifwvNX0KBn0GccZe8UdQ=
@@ -260,8 +260,8 @@ github.com/sneat-co/sneat-ai-backend v0.11.25 h1:4vBu99xJzLUjxrEtYghBrtlRBH4FPfK
 github.com/sneat-co/sneat-ai-backend v0.11.25/go.mod h1:40lC7lf3WtHeBUC7SbEP9sc0hocTqoEG8kEHYr7sMpo=
 github.com/sneat-co/sneat-bots v0.30.31 h1:NHQzWhtiW64Lmq7pGS9aOh0o8iEeff4E9qukJGMBWBA=
 github.com/sneat-co/sneat-bots v0.30.31/go.mod h1:NgCoHrbFvUiCpdLt+9Mw/ulcmskycCDaom34JV6UAhs=
-github.com/sneat-co/sneat-core-modules v0.135.9 h1:oPfsmirn22BmLzwm62bw3/PU2EIwnUzdQic1m64Sfh4=
-github.com/sneat-co/sneat-core-modules v0.135.9/go.mod h1:LtJx0TWWX1nEkarQcHuyNFr7uDlW9hTKAdE5JurqGyQ=
+github.com/sneat-co/sneat-core-modules v0.135.10 h1:0dArIyl236g+qHRiJxvi3rIZ8/V0qHF8u2taWxt//hk=
+github.com/sneat-co/sneat-core-modules v0.135.10/go.mod h1:L26d/0J8CA8HdhUizhkgf2itMdUp94vhq74dmaYsGeM=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.29.0 h1:BEpbIIjNoRzTswgLQ9eIi1z3U55KjsHUpbF0j4VVbRQ=
 github.com/sneat-co/sneat-ext-contracts/calendarius v0.29.0/go.mod h1:hHOiP6BiqbkK970rAmGd3EtvTxIfN8qArcqFR3Jsz0s=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6 h1:tAVCH3jI8m6360bei+8Z1jzIftWvw2L01M7beQLHg7U=
@@ -293,8 +293,8 @@ github.com/stretchr/objx v0.5.2/go.mod h1:FRsXN1f5AsAjCGJKqEizvkpNtU+EGNCLh3NxZ/
 github.com/stretchr/testify v1.5.1/go.mod h1:5W2xD1RspED5o8YsWQXVCued0rvSQ+mT+I5cxcmMvtA=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/strongo/aichat v0.15.8 h1:isKQiPrZjFwDafM+kPL2gk+L1f8GDRWn9yxtamMkLm4=
-github.com/strongo/aichat v0.15.8/go.mod h1:kTdPrzkn+Q20tuoWhA9RO3PfqjKrlqYOJ9Eu60XtwFI=
+github.com/strongo/aichat v0.15.9 h1:/p6fsMHA+YXhtSOiAB11BmL5WvvXzZIWSzBnWnaFMWw=
+github.com/strongo/aichat v0.15.9/go.mod h1:kTdPrzkn+Q20tuoWhA9RO3PfqjKrlqYOJ9Eu60XtwFI=
 github.com/strongo/analytics v0.2.13 h1:PX6hryuEebeiDjbJcTVUZkgKilaRCjcK7e2qYfkICoE=
 github.com/strongo/analytics v0.2.13/go.mod h1:W4aWOQ2crlGOLsRncKxpoflfbNqkoXA8BR1XHdSI7/8=
 github.com/strongo/buildinfo v0.3.9 h1:oq8e12fMcRhLCMu3CenzOmxhUXoBcsNlnWh4QVGT6E0=
