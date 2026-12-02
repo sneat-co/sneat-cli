@@ -73,3 +73,14 @@ We build with our own tooling:
 - **[cover100.dev](https://cover100.dev)** — drive toward 100% test coverage
 - **[DataTug](https://datatug.io)** — query & explore data
 <!-- /dev-approach -->
+
+## Pull request reviews
+
+[GitHub Copilot review](https://github.com/sneat-co/sneat-cli/rules/28545456)
+is configured for eligible ready pull requests targeting the default branch.
+The repository rule requests another review after new pushes and does not
+request reviews while a pull request is a draft. Execution depends on Copilot
+access and available AI credits or organization funding.
+
+Review Copilot's feedback alongside the required CI results before landing.
+Existing approval requirements still apply. Open and land pull requests through WB.
