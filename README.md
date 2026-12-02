@@ -83,4 +83,6 @@ request reviews while a pull request is a draft. Execution depends on Copilot
 access and available AI credits or organization funding.
 
 Review Copilot's feedback alongside the required CI results before landing.
-Existing approval requirements still apply. Open and land pull requests through WB.
+Existing approval requirements still apply. Open and land pull requests through
+[Workbench (WB)](https://github.com/sneat-dev/wb), the platform’s CLI for managed
+worktrees, checks and pull request delivery.
