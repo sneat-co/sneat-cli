@@ -28,7 +28,7 @@ require (
 	github.com/strongo/aichat v0.15.8
 	github.com/strongo/buildinfo v0.3.9
 	github.com/strongo/cli-helpers v0.27.3
-	github.com/strongo/deviceauth v0.2.2
+	github.com/strongo/deviceauth v0.2.3
 	github.com/strongo/strongoapp v0.31.75
 	github.com/tuigoff/tuigoff v0.8.1
 	golang.org/x/oauth2 v0.38.0
