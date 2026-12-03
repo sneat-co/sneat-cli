@@ -11,9 +11,9 @@ require (
 	cloud.google.com/go/firestore v1.29.2
 	github.com/bots-go-framework/bots-go-core v0.3.8
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/dal-go/dalgo v0.104.3
+	github.com/dal-go/dalgo v0.104.4
 	github.com/dal-go/dalgo2firestore v0.11.6
-	github.com/dal-go/dalgo2openvaultdb v0.4.20
+	github.com/dal-go/dalgo2openvaultdb v0.4.22
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/sneat-co/calendarius/backend v0.23.17
 	github.com/sneat-co/contactus/backend v0.13.8
@@ -45,7 +45,7 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/longrunning v1.5.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.30.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.32.1 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
 	github.com/anthropics/anthropic-sdk-go v1.61.0 // indirect
@@ -94,7 +94,7 @@ require (
 	github.com/muesli/mango-cobra v1.2.0 // indirect
 	github.com/muesli/mango-pflag v0.1.0 // indirect
 	github.com/muesli/roff v0.1.0 // indirect
-	github.com/openvaultdb/openvaultdb-go v0.26.3 // indirect
+	github.com/openvaultdb/openvaultdb-go v0.26.5 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
