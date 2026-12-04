@@ -20,7 +20,7 @@ require (
 	github.com/sneat-co/listus/backend v0.1.18
 	github.com/sneat-co/sneat-ai-backend v0.11.32
 	github.com/sneat-co/sneat-bots v0.30.31
-	github.com/sneat-co/sneat-core-modules v0.135.15
+	github.com/sneat-co/sneat-core-modules v0.136.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-go-core v0.88.0
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
