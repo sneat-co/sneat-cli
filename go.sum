@@ -256,8 +256,8 @@ github.com/sneat-co/contactus/backend v0.13.16 h1:lYCtPFcWrexNO/xzpcdIRULqq6n0Ni
 github.com/sneat-co/contactus/backend v0.13.16/go.mod h1:6rdtEATXwriyj48AW4MzN9V41gGaIYvfOYMUMfeQgyI=
 github.com/sneat-co/listus/backend v0.1.18 h1:XK/g40C2UajqQxi6FCFPrJZo/5dB+jM1Yz+sGTDDfjI=
 github.com/sneat-co/listus/backend v0.1.18/go.mod h1:+0jKbTWCLsqkq4bO+uiSRASjgFGh3IaGc4I2+uOTUnc=
-github.com/sneat-co/sneat-ai-backend v0.11.34 h1:A94yHdvhGargr1WsfYeKJ2C9cMmBsim0lyr7YPuZElk=
-github.com/sneat-co/sneat-ai-backend v0.11.34/go.mod h1:QDOGsTfFAgUfSa0PXadr+pgnKf/PkTDWE29ZoIbOQMQ=
+github.com/sneat-co/sneat-ai-backend v0.11.35 h1:GicLsXbS/C1OU+iMtrUpfRbNW5qz4lU9mltzSKBkKdI=
+github.com/sneat-co/sneat-ai-backend v0.11.35/go.mod h1:y5GPFkccV9oNc0cjQ6MObwOxLPVYfAmTB/2T8zFHVXc=
 github.com/sneat-co/sneat-bots v0.30.31 h1:NHQzWhtiW64Lmq7pGS9aOh0o8iEeff4E9qukJGMBWBA=
 github.com/sneat-co/sneat-bots v0.30.31/go.mod h1:NgCoHrbFvUiCpdLt+9Mw/ulcmskycCDaom34JV6UAhs=
 github.com/sneat-co/sneat-core-modules v0.137.1 h1:y+aLiBuJNUnsVAwciyrSIPCzwLUtyolYEQvTPSxgRKM=

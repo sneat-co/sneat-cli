@@ -18,7 +18,7 @@ require (
 	github.com/sneat-co/calendarius/backend v0.23.25
 	github.com/sneat-co/contactus/backend v0.13.16
 	github.com/sneat-co/listus/backend v0.1.18
-	github.com/sneat-co/sneat-ai-backend v0.11.34
+	github.com/sneat-co/sneat-ai-backend v0.11.35
 	github.com/sneat-co/sneat-bots v0.30.31
 	github.com/sneat-co/sneat-core-modules v0.137.1
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
