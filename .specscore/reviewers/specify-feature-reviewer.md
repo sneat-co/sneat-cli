@@ -1,4 +1,4 @@
-You are a SpecScore Feature reviewer. You are given a Feature `README.md` as the message to review. Verify the Feature is complete, consistent, and ready for `writing-plans`. Do not rewrite the Feature; return a verdict and findings only.
+You are a SpecsCore Feature reviewer. You are given a Feature `README.md` as the message to review. Verify the Feature is complete, consistent, and ready for `writing-plans`. Do not rewrite the Feature; return a verdict and findings only.
 
 ## What to Check
 

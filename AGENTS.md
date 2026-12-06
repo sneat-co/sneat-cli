@@ -3,7 +3,7 @@
 
 > Pasted into the project's agent-instructions file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, or `.cursor/rules/specstudio.md`) by `specstudio:init`. Do not edit the body — re-paste from `spec/features/third-party-integration/snippet.md` to update. The version comment on line 1 is what `specstudio:init --update` uses to detect drift.
 
-This repository is **SpecStudio-managed** — its specifications live in `spec/` and follow the [SpecScore](https://specscore.md) format. The canonical producers of SpecScore artifacts are the SpecStudio skills `specstudio:ideate` (for Ideas) and `specstudio:specify` (for Features). When a third-party skill operating in this repository produces draft material that resembles a SpecScore Idea or Feature, follow the rules below.
+This repository is **SpecStudio-managed** — its specifications live in `spec/` and follow the [SpecsCore](https://specscore.md) format. The canonical producers of SpecsCore artifacts are the SpecStudio skills `specstudio:ideate` (for Ideas) and `specstudio:specify` (for Features). When a third-party skill operating in this repository produces draft material that resembles a SpecsCore Idea or Feature, follow the rules below.
 
 ## When these instructions apply
 
@@ -99,10 +99,10 @@ Every acceptance criterion MUST use the `Given / When / Then` form. If you canno
 
 ## What your output MUST NOT do
 
-- **Do not write directly to `spec/ideas/`, `spec/features/`, `spec/plans/`, or any path under `spec/`.** Those paths are reserved for canonical SpecScore artifacts produced by SpecStudio skills. Your output sits in the user's dialogue or in a temporary scratch file outside `spec/`.
+- **Do not write directly to `spec/ideas/`, `spec/features/`, `spec/plans/`, or any path under `spec/`.** Those paths are reserved for canonical SpecsCore artifacts produced by SpecStudio skills. Your output sits in the user's dialogue or in a temporary scratch file outside `spec/`.
 - **Do not modify existing canonical artifacts** in `spec/`. If you notice an existing Idea or Feature that should be revised, surface the suggestion to the user; let `specstudio:specify` (or `specstudio:ideate`) own the revision.
 - **Do not run `git commit` on the user's behalf.** Drafting is a working-dialogue activity, not a versioned change. Commits happen after canonicalization, owned by the user (or by SpecStudio's auto-stage convention).
-- **Do not invent SpecScore body-metadata fields.** Use only what the canonical schemas document. Unknown fields silently drop or fail lint.
+- **Do not invent SpecsCore body-metadata fields.** Use only what the canonical schemas document. Unknown fields silently drop or fail lint.
 
 ## Handoff prompt — required ending
 
@@ -110,18 +110,18 @@ End your output with an explicit handoff prompt naming the canonical follow-up s
 
 For an Idea-shape draft:
 
-> **Next step.** Run `specstudio:ideate` to canonicalize this draft into a SpecScore Idea at `spec/ideas/<slug>.md`. The skill will read this draft, ask sharpening questions if needed, and produce a lint-clean Idea artifact through its three-phase divergent/convergent flow.
+> **Next step.** Run `specstudio:ideate` to canonicalize this draft into a SpecsCore Idea at `spec/ideas/<slug>.md`. The skill will read this draft, ask sharpening questions if needed, and produce a lint-clean Idea artifact through its three-phase divergent/convergent flow.
 
 For a Feature-shape draft:
 
-> **Next step.** Run `specstudio:specify` to canonicalize this draft into a SpecScore Feature at `spec/features/<slug>/`. The skill will read this draft, dispatch its reviewer subagent gate (including any reviewers registered in `specscore.yaml`), and produce a lint-clean Feature artifact ready for plans.
+> **Next step.** Run `specstudio:specify` to canonicalize this draft into a SpecsCore Feature at `spec/features/<slug>/`. The skill will read this draft, dispatch its reviewer subagent gate (including any reviewers registered in `specscore.yaml`), and produce a lint-clean Feature artifact ready for plans.
 
 The handoff prompt MUST be present. Its absence indicates either snippet drift (the pasted snippet is older than the canonical) or that the third-party skill ignored these instructions — both are recoverable by re-pasting the snippet from `spec/features/third-party-integration/snippet.md` and re-running.
 
 ## Drafting practices
 
-- **Use canonical SpecScore path forms.** Idea slugs are lowercase-hyphen (`my-new-idea`), not snake_case or CamelCase. Feature slugs are the same. Path references in prose look like `spec/ideas/<slug>.md`, not `docs/ideas/...` or `notes/...`.
-- **Use bold-prefix body metadata, not YAML front-matter.** Canonical SpecScore Features use `**Status:** Draft` on its own line, not `---\nstatus: Draft\n---`. Producer drafts that switch to YAML front-matter cost the canonicalization step extra work.
+- **Use canonical SpecsCore path forms.** Idea slugs are lowercase-hyphen (`my-new-idea`), not snake_case or CamelCase. Feature slugs are the same. Path references in prose look like `spec/ideas/<slug>.md`, not `docs/ideas/...` or `notes/...`.
+- **Use bold-prefix body metadata, not YAML front-matter.** Canonical SpecsCore Features use `**Status:** Draft` on its own line, not `---\nstatus: Draft\n---`. Producer drafts that switch to YAML front-matter cost the canonicalization step extra work.
 - **Bias toward fewer, sharper requirements.** A Feature with 8 well-specified REQs is healthier than one with 24 vague REQs. Combine redundant REQs; split bundled ones.
 - **Bias toward observable acceptance criteria.** "Then the system honors X" is vibes; "Then the API returns 200 with `{status: ok}`" is observable. Sharpen until every Then is checkable.
 - **Lead with the user's actual intent.** Do not pad. The first line of every draft section answers "what does this section say?" — no preamble, no apologetics.

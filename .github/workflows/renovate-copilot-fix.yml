@@ -13,7 +13,7 @@ name: Renovate Copilot fix
 
 on:
   workflow_run:
-    workflows: ["Go CI", "SpecScore lint"]
+    workflows: ["Go CI", "SpecsCore lint"]
     types: [completed]
   workflow_dispatch:
     inputs:
