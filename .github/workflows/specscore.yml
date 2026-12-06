@@ -1,4 +1,4 @@
-name: SpecScore lint
+name: SpecsCore lint
 
 on:
   push:
