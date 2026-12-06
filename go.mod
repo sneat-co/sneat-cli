@@ -15,14 +15,14 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.7
 	github.com/dal-go/dalgo2openvaultdb v0.4.23
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/calendarius/backend v0.23.25
-	github.com/sneat-co/contactus/backend v0.13.16
+	github.com/sneat-co/calendarius/backend v0.23.27
+	github.com/sneat-co/contactus/backend v0.13.18
 	github.com/sneat-co/listus/backend v0.1.18
-	github.com/sneat-co/sneat-ai-backend v0.11.35
+	github.com/sneat-co/sneat-ai-backend v0.11.37
 	github.com/sneat-co/sneat-bots v0.30.31
-	github.com/sneat-co/sneat-core-modules v0.138.0
+	github.com/sneat-co/sneat-core-modules v0.138.1
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
-	github.com/sneat-co/sneat-go-core v0.88.0
+	github.com/sneat-co/sneat-go-core v0.88.1
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
 	github.com/strongo/aichat v0.15.10
@@ -111,7 +111,7 @@ require (
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/strongo/analytics v0.2.13 // indirect
 	github.com/strongo/decimal v0.1.5 // indirect
-	github.com/strongo/delaying v0.2.11 // indirect
+	github.com/strongo/delaying v0.3.0 // indirect
 	github.com/strongo/i18n v0.8.27 // indirect
 	github.com/strongo/logus v0.4.9 // indirect
 	github.com/strongo/random v0.0.3 // indirect
