@@ -2,7 +2,9 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"strings"
@@ -281,7 +283,7 @@ func printTurns(cmd *cobra.Command, turns []convoTurn) error {
 			if _, err := fmt.Fprintf(w, "  [pending] %s\n", t.Response.Pending.Prompt); err != nil {
 				return err
 			}
-			b, _ := json.MarshalIndent(t.Response.Pending.Call, "    ", "  ")
+			b, _ := jsonv2.Marshal(t.Response.Pending.Call, jsonv1.DefaultOptionsV1(), jsontext.WithIndentPrefix("    "), jsontext.WithIndent("  "))
 			if _, err := fmt.Fprintf(w, "    %s\n", string(b)); err != nil {
 				return err
 			}

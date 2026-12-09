@@ -1,7 +1,9 @@
 package session
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -69,7 +71,9 @@ func DefaultMetadataPath(userConfigDir func() (string, error)) (string, error) {
 
 // jsonMarshalIndentFn is a test seam over json.MarshalIndent (Session always
 // marshals successfully today, so an error here is otherwise unreachable).
-var jsonMarshalIndentFn = json.MarshalIndent
+var jsonMarshalIndentFn = func(v any, prefix, indent string) ([]byte, error) {
+	return jsonv2.Marshal(v, jsonv1.DefaultOptionsV1(), jsontext.WithIndentPrefix(prefix), jsontext.WithIndent(indent))
+}
 
 // Save writes the session as 0600 JSON, creating the parent dir (0700).
 func (s *Store) Save(sess Session) error {
@@ -90,7 +94,7 @@ func (s *Store) Load() (Session, error) {
 		return Session{}, err
 	}
 	var sess Session
-	if err := json.Unmarshal(data, &sess); err != nil {
+	if err := jsonv2.Unmarshal(data, &sess, jsonv1.DefaultOptionsV1()); err != nil {
 		return Session{}, err
 	}
 	return sess, nil
@@ -383,7 +387,9 @@ func (s *DeviceAuthStore) Delete() error {
 // jsonMarshalFn is a test seam over json.Marshal, shared by InsecureStore.Save
 // and saveMetadata (both marshal the always-marshalable metadata struct, so
 // an error here is otherwise unreachable).
-var jsonMarshalFn = json.Marshal
+var jsonMarshalFn = func(v any) ([]byte, error) {
+	return jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
+}
 
 func (s *SecureStore) saveMetadata(meta metadata) error {
 	if s.metadataPath == "" {
@@ -469,7 +475,7 @@ func (s *SecureStore) loadMetadata() (metadata, error) {
 		return metadata{}, err
 	}
 	var meta metadata
-	if err := json.Unmarshal(data, &meta); err != nil {
+	if err := jsonv2.Unmarshal(data, &meta, jsonv1.DefaultOptionsV1()); err != nil {
 		return metadata{}, err
 	}
 	return meta, nil

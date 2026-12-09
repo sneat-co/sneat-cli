@@ -2,7 +2,9 @@ package commands
 
 import (
 	"encoding/csv"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"sort"
@@ -98,23 +100,23 @@ func renderOutput(w io.Writer, f outFormat, data any, headers []string, rows [][
 
 // writeJSON encodes v as indented JSON (2 spaces) followed by a newline.
 func writeJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	return jsonv2.MarshalEncode(jsontext.NewEncoder(w, jsontext.WithIndent("  ")), v, jsonv1.DefaultOptionsV1())
 }
 
-// jsonUnmarshalGeneric and yamlMarshalFn are seams over encoding/json's
-// Unmarshal and yaml.v3's Marshal so writeYAML's two internal error branches
-// -- otherwise unreachable once json.Marshal(v) has already succeeded, since
+// jsonUnmarshalGeneric and yamlMarshalFn are seams over JSON unmarshaling
+// and yaml.v3's Marshal so writeYAML's two internal error branches
+// -- otherwise unreachable once JSON marshaling has already succeeded, since
 // its own output always re-unmarshals and re-marshals cleanly -- can be
 // exercised in tests. Production always calls the real functions.
-var jsonUnmarshalGeneric = json.Unmarshal
+var jsonUnmarshalGeneric = func(data []byte, v any) error {
+	return jsonv2.Unmarshal(data, v, jsonv1.DefaultOptionsV1())
+}
 var yamlMarshalFn = yaml.Marshal
 
 // writeYAML encodes v as YAML, routing through JSON first so the emitted keys
 // match the JSON tags (yaml.v3 does not read json tags).
 func writeYAML(w io.Writer, v any) error {
-	j, err := json.Marshal(v)
+	j, err := jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 	if err != nil {
 		return err
 	}

@@ -1,7 +1,8 @@
 package commands
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/sneat-co/sneat-ai-backend/actionspec"
@@ -31,7 +32,7 @@ func actionNewCmd(env Env) *cobra.Command {
 			if jsonSemantic == "" {
 				return fmt.Errorf("--json is required: a semantic candidate, e.g. '{\"kind\":\"buy\",...}'")
 			}
-			if err := json.Unmarshal([]byte(jsonSemantic), &semantic); err != nil {
+			if err := jsonv2.Unmarshal([]byte(jsonSemantic), &semantic, jsonv1.DefaultOptionsV1()); err != nil {
 				return fmt.Errorf("--json: %w", err)
 			}
 			api, err := env.NewActionsAPI(configFromCmd(cmd, env.Getenv))

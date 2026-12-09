@@ -4,7 +4,9 @@
 package actionstore
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"os"
 	"path/filepath"
@@ -22,7 +24,9 @@ var ErrNotFound = errors.New("action draft not found")
 
 // jsonMarshalIndent is a seam over json.MarshalIndent so tests can force a
 // marshal failure without needing a genuinely unmarshalable Draft value.
-var jsonMarshalIndent = json.MarshalIndent
+var jsonMarshalIndent = func(v any, prefix, indent string) ([]byte, error) {
+	return jsonv2.Marshal(v, jsonv1.DefaultOptionsV1(), jsontext.WithIndentPrefix(prefix), jsontext.WithIndent(indent))
+}
 
 // Draft is the on-disk shape of a client-held action.
 type Draft struct {
@@ -89,7 +93,7 @@ func (s *Store) Load(actionID string) (Draft, error) {
 		return Draft{}, err
 	}
 	var d Draft
-	if err := json.Unmarshal(data, &d); err != nil {
+	if err := jsonv2.Unmarshal(data, &d, jsonv1.DefaultOptionsV1()); err != nil {
 		return Draft{}, err
 	}
 	return d, nil
