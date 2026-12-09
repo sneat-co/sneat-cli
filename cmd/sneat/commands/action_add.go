@@ -1,7 +1,8 @@
 package commands
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -28,7 +29,7 @@ func actionAddCmd(env Env) *cobra.Command {
 				return fmt.Errorf("--json is required: a semantic patch, e.g. '{\"schedule\":{...}}'")
 			}
 			var patch actionspec.Semantic
-			if err := json.Unmarshal([]byte(jsonPatch), &patch); err != nil {
+			if err := jsonv2.Unmarshal([]byte(jsonPatch), &patch, jsonv1.DefaultOptionsV1()); err != nil {
 				return fmt.Errorf("--json: %w", err)
 			}
 			store, err := newActionStore(env)

@@ -1,7 +1,8 @@
 package pipeline
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -148,7 +149,7 @@ func (s *Splitter) Finish() (trailing string, action *Action, err error) {
 func (s *Splitter) parseAction(raw string) {
 	s.postAction.Reset()
 	var a Action
-	if err := json.Unmarshal([]byte(raw), &a); err != nil {
+	if err := jsonv2.Unmarshal([]byte(raw), &a, jsonv1.DefaultOptionsV1()); err != nil {
 		s.err = fmt.Errorf("pipeline: malformed %s block: %w", startTag, err)
 		s.actionOK = false
 		return

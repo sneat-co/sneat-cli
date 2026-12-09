@@ -1,7 +1,8 @@
 package commands
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/sneat-co/sneat-ai-backend/dto4sneatai"
@@ -26,7 +27,7 @@ func Query(env Env) *cobra.Command {
 				return fmt.Errorf(`--json is required, e.g. '{"contacts":[{"mention":"Vasilisa"}],"before":{"relative":"end_of_month"}}'`)
 			}
 			var req dto4sneatai.QueryRequest
-			if err := json.Unmarshal([]byte(jsonBody), &req); err != nil {
+			if err := jsonv2.Unmarshal([]byte(jsonBody), &req, jsonv1.DefaultOptionsV1()); err != nil {
 				return fmt.Errorf("--json: %w", err)
 			}
 			req.SpaceRequest = dto4spaceus.SpaceRequest{SpaceID: coretypes.SpaceID(spaceID)}

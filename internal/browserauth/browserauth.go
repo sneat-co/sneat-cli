@@ -5,7 +5,9 @@ package browserauth
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -19,7 +21,7 @@ var signinHTML string
 
 // jsonMarshal and netListen are test seams over hard-to-fail stdlib calls.
 var (
-	jsonMarshal = json.Marshal
+	jsonMarshal = func(v any) ([]byte, error) { return jsonv2.Marshal(v, jsonv1.DefaultOptionsV1()) }
 	netListen   = net.Listen
 )
 
@@ -86,7 +88,7 @@ func (f Flow) Run(ctx context.Context) (Result, error) {
 	})
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
 		var p callbackPayload
-		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		if err := jsonv2.UnmarshalDecode(jsontext.NewDecoder(r.Body), &p, jsonv1.DefaultOptionsV1()); err != nil {
 			http.Error(w, "bad payload", http.StatusBadRequest)
 			return
 		}

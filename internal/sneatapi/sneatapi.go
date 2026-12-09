@@ -5,7 +5,8 @@ package sneatapi
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -132,7 +133,7 @@ func (c *Client) Schema(ctx context.Context) (actionspec.Schema, error) {
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	var r io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
+		b, err := jsonv2.Marshal(body, jsonv1.DefaultOptionsV1())
 		if err != nil {
 			return err
 		}
@@ -160,7 +161,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		return fmt.Errorf("sneat api %s %s: http %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
 	}
 	if out != nil && len(data) > 0 {
-		return json.Unmarshal(data, out)
+		return jsonv2.Unmarshal(data, out, jsonv1.DefaultOptionsV1())
 	}
 	return nil
 }

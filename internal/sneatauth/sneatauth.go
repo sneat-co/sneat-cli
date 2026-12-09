@@ -3,7 +3,8 @@ package sneatauth
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv1 "encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -62,7 +63,7 @@ type Result struct {
 
 // SignInWithPassword signs a user in with email + password.
 func (c *Client) SignInWithPassword(ctx context.Context, email, password string) (Result, error) {
-	body, _ := json.Marshal(map[string]any{"email": email, "password": password, "returnSecureToken": true})
+	body, _ := jsonv2.Marshal(map[string]any{"email": email, "password": password, "returnSecureToken": true}, jsonv1.DefaultOptionsV1())
 	u := c.identityBase + "/accounts:signInWithPassword?key=" + url.QueryEscape(c.apiKey)
 	var out struct {
 		IDToken      string `json:"idToken"`
@@ -85,7 +86,7 @@ func (c *Client) SignInWithPassword(ctx context.Context, email, password string)
 // auth.sneat.co after a browser-approved device authorization and is never
 // persisted locally.
 func (c *Client) SignInWithCustomToken(ctx context.Context, token string) (Result, error) {
-	body, _ := json.Marshal(map[string]any{"token": token, "returnSecureToken": true})
+	body, _ := jsonv2.Marshal(map[string]any{"token": token, "returnSecureToken": true}, jsonv1.DefaultOptionsV1())
 	u := c.identityBase + "/accounts:signInWithCustomToken?key=" + url.QueryEscape(c.apiKey)
 	var out struct {
 		IDToken      string `json:"idToken"`
@@ -140,13 +141,13 @@ func (c *Client) doJSON(ctx context.Context, endpoint, contentType string, body 
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		_ = json.Unmarshal(data, &e)
+		_ = jsonv2.Unmarshal(data, &e, jsonv1.DefaultOptionsV1())
 		if e.Error.Message != "" {
 			return fmt.Errorf("firebase auth: %s", e.Error.Message)
 		}
 		return fmt.Errorf("firebase auth: http %d", resp.StatusCode)
 	}
-	return json.Unmarshal(data, out)
+	return jsonv2.Unmarshal(data, out, jsonv1.DefaultOptionsV1())
 }
 
 func parseSeconds(s string) time.Duration {
