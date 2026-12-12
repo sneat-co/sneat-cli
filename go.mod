@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.2.0
+	charm.land/bubbletea/v2 v2.3.0
 	charm.land/fang/v2 v2.1.0
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
@@ -25,11 +25,11 @@ require (
 	github.com/sneat-co/sneat-go-core v0.90.4
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
-	github.com/strongo/aichat v0.15.11
-	github.com/strongo/buildinfo v0.3.12
+	github.com/strongo/aichat v0.15.12
+	github.com/strongo/buildinfo v0.3.13
 	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.4
-	github.com/strongo/strongoapp v0.31.76
+	github.com/strongo/strongoapp v0.31.77
 	github.com/tuigoff/tuigoff v0.8.1
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/term v0.48.0
