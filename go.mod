@@ -25,8 +25,8 @@ require (
 	github.com/sneat-co/sneat-go-core v0.91.3
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
-	github.com/strongo/aichat v0.15.12
-	github.com/strongo/buildinfo v0.3.13
+	github.com/strongo/aichat v0.15.13
+	github.com/strongo/buildinfo v0.3.14
 	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.4
 	github.com/strongo/strongoapp v0.31.77
