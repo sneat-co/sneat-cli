@@ -28,7 +28,7 @@ require (
 	github.com/strongo/aichat v0.15.13
 	github.com/strongo/buildinfo v0.3.14
 	github.com/strongo/cli-helpers v0.27.3
-	github.com/strongo/deviceauth v0.2.4
+	github.com/strongo/deviceauth v0.2.5
 	github.com/strongo/strongoapp v0.31.77
 	github.com/tuigoff/tuigoff v0.8.1
 	golang.org/x/oauth2 v0.38.0
@@ -124,7 +124,7 @@ require (
 	github.com/xo/terminfo v1.3.1 // indirect
 	github.com/yuin/goldmark v1.7.8 // indirect
 	github.com/yuin/goldmark-emoji v1.0.5 // indirect
-	github.com/zalando/go-keyring v0.2.8 // indirect
+	github.com/zalando/go-keyring v0.2.9 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
