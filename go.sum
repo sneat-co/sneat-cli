@@ -250,8 +250,8 @@ github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57Hu
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 github.com/sneat-co/assetus/backend v0.11.2 h1:+64R+naUXeTRbq24wkL+G1RxXoKAdRqGPVcNq/gj+U0=
 github.com/sneat-co/assetus/backend v0.11.2/go.mod h1:sIvKYpS8RGwkOc3TDSXQTpsPolAOlCGhB0QtJ4jtcTE=
-github.com/sneat-co/calendarius/backend v0.26.0 h1:nuz26tMTh+78isxFk+3kTILIWGSfZJKQbVe6wYu+gdQ=
-github.com/sneat-co/calendarius/backend v0.26.0/go.mod h1:kOiZZN2HYBEdkUmwHcs9KFb1kAMbsT0piSyIkTeP0Wo=
+github.com/sneat-co/calendarius/backend v0.26.1 h1:qzL3s/2so1US5d1OQ80i/52gGVgp5KKfgZnrKljAohU=
+github.com/sneat-co/calendarius/backend v0.26.1/go.mod h1:lSHk5PVHWFHhpqKTkW1ubtOhKTPM+Bkj/U7QObsD7SQ=
 github.com/sneat-co/commitius/backend v0.9.6 h1:YOpi7UocmxHcKXT9GY6nzoze+ZNdlEj4RwIhIGFHk2s=
 github.com/sneat-co/commitius/backend v0.9.6/go.mod h1:uoB7/zmBI62euXQrT6izWbw3MXTmSK+DzPF7qiU/w/s=
 github.com/sneat-co/contactus/backend v0.14.17 h1:6CLBD86Yi4Xa/oTi/T0bbqTED0ZaAwAMJMuh/7ihn6E=
