@@ -15,12 +15,12 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.10
 	github.com/dal-go/dalgo2openvaultdb v0.4.26
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/calendarius/backend v0.23.49
-	github.com/sneat-co/contactus/backend v0.14.16
+	github.com/sneat-co/calendarius/backend v0.26.0
+	github.com/sneat-co/contactus/backend v0.14.17
 	github.com/sneat-co/listus/backend v0.1.18
-	github.com/sneat-co/sneat-ai-backend v0.11.59
+	github.com/sneat-co/sneat-ai-backend v0.11.60
 	github.com/sneat-co/sneat-bots v0.30.31
-	github.com/sneat-co/sneat-core-modules v0.142.13
+	github.com/sneat-co/sneat-core-modules v0.142.14
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-go-core v0.91.5
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
@@ -101,7 +101,7 @@ require (
 	github.com/sahilm/fuzzy v0.1.3 // indirect
 	github.com/sneat-co/assetus/backend v0.11.2 // indirect
 	github.com/sneat-co/commitius/backend v0.9.6 // indirect
-	github.com/sneat-co/sneat-ext-contracts/calendarius v0.29.0 // indirect
+	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0 // indirect
 	github.com/sneat-co/sneat-ext-contracts/listus v0.0.11 // indirect
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2 // indirect
 	github.com/sneat-co/sneat-ext-contracts/trackus v0.1.3 // indirect
@@ -110,7 +110,7 @@ require (
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/strongo/analytics v0.2.15 // indirect
-	github.com/strongo/decimal v0.1.5 // indirect
+	github.com/strongo/decimal v0.2.0 // indirect
 	github.com/strongo/delaying v0.3.1 // indirect
 	github.com/strongo/i18n v0.8.28 // indirect
 	github.com/strongo/logus v0.4.10 // indirect
