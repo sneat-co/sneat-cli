@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: the command palette opens on a typed / and holds focus
@@ -55,4 +55,4 @@ AND `enter` submits the line as written
 - [ ] "Runs the command" is observed the way a submit is: the fake processor records the text it was asked to handle.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: chat refuses to start without a terminal or a session
@@ -30,4 +30,4 @@ THEN `RunChat` is called exactly once with uid `u1`
 - [ ] Implement as `cmd/sneat/commands/chat_test.go`, mirroring the existing `ui_test.go` fixtures.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

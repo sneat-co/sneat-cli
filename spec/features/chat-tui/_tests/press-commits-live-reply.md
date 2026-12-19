@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: a callback press that appends commits the live reply and echoes the press
@@ -33,4 +33,4 @@ AND focus is the input
 - [ ] The commit is deferred rather than eager precisely because a callback may edit or append, and only the returned reply says which — so the eager sequence a submit uses would freeze a card that a card edit means to rewrite silently.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

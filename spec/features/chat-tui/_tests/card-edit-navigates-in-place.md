@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: a card edit re-renders the live card in place and the three button kinds each act distinctly
@@ -42,4 +42,4 @@ THEN each kind is told apart by a glyph in the button's label rather than by col
 - [ ] The glyph, not colour, carries the kind: lipgloss emits no colour off a terminal, so a copied or piped transcript and a monochrome terminal both keep the glyph and lose the colour.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

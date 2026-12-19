@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: focus moves predictably and input is locked while a reply is in flight
@@ -65,4 +65,4 @@ THEN the indicator is gone
 - [ ] "Animates rather than frozen" is asserted by advancing the spinner's tick and observing the rendered frame change — a static-text indicator would pass a mere "contains the word" check, which is what makes that check worth avoiding.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: inline buttons use botkb types and URL-shaped callback data
@@ -25,4 +25,4 @@ AND the query argument `id` is `family1`
 - [ ] Assert the callback data parses under the same `url.Parse` contract `bots-fw`'s router applies, so the format stays compatible with a future server-side processor.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

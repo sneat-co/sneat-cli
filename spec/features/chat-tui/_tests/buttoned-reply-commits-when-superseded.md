@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: a buttoned reply stays live until superseded, then commits to scrollback
@@ -30,4 +30,4 @@ AND there is no live reply
 - [ ] Assert the program is constructed without the alt-screen option.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

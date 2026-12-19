@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: slash commands list real spaces and selection sets the active space
@@ -132,4 +132,4 @@ AND the active space remains `family1`
 - [ ] The button-order assertion guards against ranging over `ListSpaces`'s `map[string]any` directly — Go randomizes map iteration, so an unordered implementation passes intermittently. `internal/tui/items.go`'s `spaceItemsFrom` shows the established fix (`sortedKeys` before reading each title).
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

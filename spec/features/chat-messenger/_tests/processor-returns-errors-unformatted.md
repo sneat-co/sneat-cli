@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: the processor returns errors rather than formatting them
@@ -24,4 +24,4 @@ AND it does not reference any concrete processor implementation
 - [ ] Implement the second as a structural check (import inspection), not a behavioural mock — the requirement is about coupling, which a mock cannot observe.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*
