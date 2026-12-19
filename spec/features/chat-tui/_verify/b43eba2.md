@@ -94,4 +94,4 @@ This verification surfaced one genuine gap, since closed in `b43eba2`: **no test
 None at this time.
 
 ---
-*This document follows the https://specscore.md/index-specification*
+*This document follows the https://specscore.org/index-specification*

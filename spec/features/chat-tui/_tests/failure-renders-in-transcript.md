@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: a backend failure is reported in the transcript and the session continues
@@ -22,4 +22,4 @@ AND the input accepts a further message
 - [ ] Pair with [chat-messenger#req:errors-are-returned-not-formatted](../../chat-messenger/README.md#req-errors-are-returned-not-formatted) — the processor hands back a bare error and this renderer decides how it reads.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

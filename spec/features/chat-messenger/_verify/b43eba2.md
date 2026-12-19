@@ -72,4 +72,4 @@ The transitive sandbox guard is genuinely load-bearing: an innocent-named packag
 None at this time.
 
 ---
-*This document follows the https://specscore.md/index-specification*
+*This document follows the https://specscore.org/index-specification*

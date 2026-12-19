@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/scenario-specification
+format: https://specscore.org/scenario-specification
 ---
 
 # Scenario: free text is refused rather than routed to the sandbox runtime
@@ -27,4 +27,4 @@ AND it constructs no sandbox datastore
 - [ ] Planning note: the import check is at Go *package* granularity, and `cmd/sneat/commands` already imports `convoruntime` (`convo.go`). The processor must therefore live in its own package — an `internal/chat`, alongside `internal/tui` — or this guard is unimplementable as written. This Feature deliberately does not name packages; the plan must pin it.
 
 ---
-*This document follows the https://specscore.md/scenario-specification*
+*This document follows the https://specscore.org/scenario-specification*

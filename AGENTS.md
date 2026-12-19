@@ -3,7 +3,7 @@
 
 > Pasted into the project's agent-instructions file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, or `.cursor/rules/specstudio.md`) by `specstudio:init`. Do not edit the body — re-paste from `spec/features/third-party-integration/snippet.md` to update. The version comment on line 1 is what `specstudio:init --update` uses to detect drift.
 
-This repository is **SpecStudio-managed** — its specifications live in `spec/` and follow the [SpecsCore](https://specscore.md) format. The canonical producers of SpecsCore artifacts are the SpecStudio skills `specstudio:ideate` (for Ideas) and `specstudio:specify` (for Features). When a third-party skill operating in this repository produces draft material that resembles a SpecsCore Idea or Feature, follow the rules below.
+This repository is **SpecStudio-managed** — its specifications live in `spec/` and follow the [SpecsCore](https://specscore.org) format. The canonical producers of SpecsCore artifacts are the SpecStudio skills `specstudio:ideate` (for Ideas) and `specstudio:specify` (for Features). When a third-party skill operating in this repository produces draft material that resembles a SpecsCore Idea or Feature, follow the rules below.
 
 ## When these instructions apply
 
@@ -56,7 +56,7 @@ Use these section headings, in this order, with a single top-level heading namin
 - <Question that needs answering before promotion to a Feature.>
 ```
 
-`Not Doing (and Why)` MUST be non-empty — at least three explicit non-goals. The full canonical Idea schema lives at <https://specscore.md/idea-specification>.
+`Not Doing (and Why)` MUST be non-empty — at least three explicit non-goals. The full canonical Idea schema lives at <https://specscore.org/idea-specification>.
 
 ### For Feature-shape drafts (concrete buildable specifications)
 
@@ -95,7 +95,7 @@ Use these section headings, in this order:
 - <Question to resolve at spec time, or after.>
 ```
 
-Every acceptance criterion MUST use the `Given / When / Then` form. If you cannot phrase an outcome as `Then <observable>`, the AC is too abstract — sharpen it. The full canonical Feature schema lives at <https://specscore.md/feature-specification>.
+Every acceptance criterion MUST use the `Given / When / Then` form. If you cannot phrase an outcome as `Then <observable>`, the AC is too abstract — sharpen it. The full canonical Feature schema lives at <https://specscore.org/feature-specification>.
 
 ## What your output MUST NOT do
 
