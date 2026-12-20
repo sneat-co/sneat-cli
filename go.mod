@@ -11,7 +11,7 @@ require (
 	cloud.google.com/go/firestore v1.30.0
 	github.com/bots-go-framework/bots-go-core v0.3.8
 	github.com/charmbracelet/x/ansi v0.12.1
-	github.com/dal-go/dalgo v0.105.4
+	github.com/dal-go/dalgo v0.105.5
 	github.com/dal-go/dalgo2firestore v0.11.12
 	github.com/dal-go/dalgo2openvaultdb v0.4.26
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
@@ -29,7 +29,7 @@ require (
 	github.com/strongo/buildinfo v0.3.15
 	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.5
-	github.com/strongo/strongoapp v0.31.77
+	github.com/strongo/strongoapp v0.31.78
 	github.com/tuigoff/tuigoff v0.8.1
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/term v0.49.0
@@ -46,7 +46,7 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/longrunning v1.5.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.33.3 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.34.0 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
 	github.com/anthropics/anthropic-sdk-go v1.61.0 // indirect
