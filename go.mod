@@ -13,7 +13,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/dal-go/dalgo v0.105.5
 	github.com/dal-go/dalgo2firestore v0.11.12
-	github.com/dal-go/dalgo2openvaultdb v0.4.26
+	github.com/dal-go/dalgo2openvaultdb v0.4.27
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/sneat-co/calendarius/backend v0.26.7
 	github.com/sneat-co/contactus/backend v0.14.23
