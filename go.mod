@@ -9,7 +9,7 @@ require (
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
 	cloud.google.com/go/firestore v1.30.0
-	github.com/bots-go-framework/bots-go-core v0.3.8
+	github.com/bots-go-framework/bots-go-core v0.3.11
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/dal-go/dalgo v0.105.5
 	github.com/dal-go/dalgo2firestore v0.11.12

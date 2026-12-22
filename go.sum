@@ -58,8 +58,8 @@ github.com/bots-go-framework/bots-fw v0.77.9 h1:CpgLwGYwescjjZlLzE/8n1KhT5ZbVhuV
 github.com/bots-go-framework/bots-fw v0.77.9/go.mod h1:Ng+4rLNYxCgFPPQ/SDwniCLqKG+psja8OC7OruolWo4=
 github.com/bots-go-framework/bots-fw-store v0.14.2 h1:j/tiJ15/ZaKg5vjcvU4nNotzWMzZPiPdiw33ESTzS+c=
 github.com/bots-go-framework/bots-fw-store v0.14.2/go.mod h1:UcXrzir1gspGM7NAOThs0lP/QHPX/pWe81HK5wy7Ndo=
-github.com/bots-go-framework/bots-go-core v0.3.8 h1:Cb4qmjD6RlMX4Hg/aOdBRsotMnYcLvOAW3fHr7Y/M+A=
-github.com/bots-go-framework/bots-go-core v0.3.8/go.mod h1:VC803Q18PVN9RxuyZHiA1TnqmEI0NhcMpyBe3Y3DQCg=
+github.com/bots-go-framework/bots-go-core v0.3.11 h1:+1YeWdoyUGsIQ26f4W7CMNOqmoE8yFnYYxDTcVayiZw=
+github.com/bots-go-framework/bots-go-core v0.3.11/go.mod h1:m/c5kMHS31ewi1tfhJUxl+zz32cpzrZtDygD3QOFHTE=
 github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
 github.com/buger/jsonparser v1.6.1/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
 github.com/catppuccin/go v0.3.0 h1:d+0/YicIq+hSTo5oPuRi5kOpqkVA5tAsU6dNhvRu+aY=
