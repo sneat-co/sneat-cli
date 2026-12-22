@@ -12,7 +12,7 @@ require (
 	github.com/bots-go-framework/bots-go-core v0.3.11
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/dal-go/dalgo v0.105.5
-	github.com/dal-go/dalgo2firestore v0.11.12
+	github.com/dal-go/dalgo2firestore v0.11.13
 	github.com/dal-go/dalgo2openvaultdb v0.4.27
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/sneat-co/calendarius/backend v0.26.7
@@ -26,7 +26,7 @@ require (
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
 	github.com/strongo/aichat v0.15.15
-	github.com/strongo/buildinfo v0.3.15
+	github.com/strongo/buildinfo v0.3.16
 	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.5
 	github.com/strongo/strongoapp v0.31.78
