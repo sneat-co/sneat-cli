@@ -105,8 +105,8 @@ github.com/crediterra/money v0.4.4 h1:OJSL2EwFUd2MVP0okVPBiXzmNLkxeNm5c7p+bh3Bht
 github.com/crediterra/money v0.4.4/go.mod h1:v1LjiUrGIVmK0L070iz4ghVDhqVGiyd9vNX0XJOLGak=
 github.com/dal-go/dalgo v0.105.5 h1:hFEeasc7vlawibZ9i3tE3bcOXMCoIAN7JaGP9qU80+I=
 github.com/dal-go/dalgo v0.105.5/go.mod h1:phnBOlB2WTlOf3wcRp6YC/h8nX4X/F39M+EquXZSJLw=
-github.com/dal-go/dalgo2firestore v0.11.12 h1:cu5Nl6DiUVXzwmyV44GwOZ7LzwrTFYpZtZtNs69NVXs=
-github.com/dal-go/dalgo2firestore v0.11.12/go.mod h1:2SK78V6q23/sR003fsElompJrvcg4YecriBJf85YZUY=
+github.com/dal-go/dalgo2firestore v0.11.13 h1:AAuN825+fvV4HCcMRr+IB5/ZoafcvdaifzhUm+f7BOs=
+github.com/dal-go/dalgo2firestore v0.11.13/go.mod h1:tKtk7smfDFl6voWG2BHDim6B5Q4PI4eYaGUp0ZXzKTs=
 github.com/dal-go/dalgo2http v0.4.0 h1:vtkwd8x88kP4XLEZCt7kTFa5xJfQojJWJRKBHGEBg0k=
 github.com/dal-go/dalgo2http v0.4.0/go.mod h1:9D70F2oimIPSz9r5iKki5xuepReCAMSSla9TmgmuVcs=
 github.com/dal-go/dalgo2mysql v0.2.2 h1:RLilKnl+6FBncKQ6SThVumNifwvNX0KBn0GccZe8UdQ=
@@ -299,8 +299,8 @@ github.com/strongo/aichat v0.15.15 h1:dMXjUFSwRlMVZN6d4B94AsfsIA5sPOKB9SdGcxMpNw
 github.com/strongo/aichat v0.15.15/go.mod h1:TwuneGk6uap78y2lAHiDbmlD2gM4c0RM9EwpX9J/gBA=
 github.com/strongo/analytics v0.2.17 h1:g1vT9SAYCIyAzyRNjj99IdUwOeYJHyc7+89cVp5mdY8=
 github.com/strongo/analytics v0.2.17/go.mod h1:XTFm+LSQJSa8Lf/jSR5PxLCD0uDyhTSvHG/mVrZ9WTw=
-github.com/strongo/buildinfo v0.3.15 h1:GfZHyoUv/yBvOPrhv/j+Q49it3LInJt4er9+UytAyFY=
-github.com/strongo/buildinfo v0.3.15/go.mod h1:b8NnmIgPIaFaa98hwBpP1akE8d4r/cxSyakTNRD913k=
+github.com/strongo/buildinfo v0.3.16 h1:HF9MEFKSxGfWvmJ0MLd8SAYc/SxXGON0hBdxGKYyxLY=
+github.com/strongo/buildinfo v0.3.16/go.mod h1:b8NnmIgPIaFaa98hwBpP1akE8d4r/cxSyakTNRD913k=
 github.com/strongo/cli-helpers v0.27.3 h1:n4QEhtM7b7PUITJUdRkgnwn16aYoIElz6YFjJhuf4Go=
 github.com/strongo/cli-helpers v0.27.3/go.mod h1:d1P9gRprSCe/9+sM9JzPOs2CPQnvGD28pvdpVZZhgkg=
 github.com/strongo/decimal v0.2.0 h1:IIaDNduyZSkIHB8n5/YVnmPjFVwXefc8ZDnBM9rPbWs=
