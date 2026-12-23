@@ -15,12 +15,12 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.13
 	github.com/dal-go/dalgo2openvaultdb v0.4.27
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/calendarius/backend v0.26.7
-	github.com/sneat-co/contactus/backend v0.14.23
+	github.com/sneat-co/calendarius/backend v0.26.10
+	github.com/sneat-co/contactus/backend v0.14.26
 	github.com/sneat-co/listus/backend v0.1.18
-	github.com/sneat-co/sneat-ai-backend v0.11.68
+	github.com/sneat-co/sneat-ai-backend v0.11.71
 	github.com/sneat-co/sneat-bots v0.30.31
-	github.com/sneat-co/sneat-core-modules v0.142.25
+	github.com/sneat-co/sneat-core-modules v0.142.27
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-go-core v0.91.13
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
@@ -133,7 +133,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
