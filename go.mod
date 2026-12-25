@@ -15,10 +15,10 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.13
 	github.com/dal-go/dalgo2openvaultdb v0.4.27
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/calendarius/backend v0.26.15-0.20261225110847-aadd965a2997
-	github.com/sneat-co/contactus/backend v0.14.29-0.20261225111058-4994f0bbeef9
+	github.com/sneat-co/calendarius/backend v0.27.0
+	github.com/sneat-co/contactus/backend v0.15.0
 	github.com/sneat-co/listus/backend v0.1.19-0.20261225110922-75a8664def20
-	github.com/sneat-co/sneat-ai-backend v0.11.72
+	github.com/sneat-co/sneat-ai-backend v0.11.73
 	github.com/sneat-co/sneat-core-modules v0.142.29
 	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
