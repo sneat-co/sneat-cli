@@ -61,6 +61,43 @@ local draft file (`<UserConfigDir>/sneat/actions/<actionID>.json`) unless `--ser
 | `sneat context` | `--space` | Print a Space snapshot (contacts, lists, happenings, now/today) for an agent to read before acting |
 | `sneat query` | `--json`, `--space` | Ask what to buy/schedule for contacts before a horizon |
 
+## Connect an AI assistant
+
+`sneat mcp` lets an assistant on your computer, such as Claude Desktop or Claude Code, use your Spaces
+over the [Model Context Protocol](https://modelcontextprotocol.io).
+
+You can ask it to add ingredients to a list, tell you what is on this week, put an appointment in the
+calendar, or say when the car insurance ends. It can read lists, events and assets, add to them, mark list
+items as done and change the details of an asset. It has no tool to cancel, delete, transfer or invite.
+
+```shell
+sneat auth login   # sign in, if you have not yet
+sneat mcp on       # turn the connection on, and show what to paste into your assistant
+sneat mcp status   # show the sign-in, whether the connection is on, and how often it was used
+sneat mcp off      # refuse every call from now on
+```
+
+The connection is off until you turn it on. Turning it on or off also works for an assistant that is
+running. The assistant starts `sneat mcp serve --stdio` itself.
+
+**What is sent where**
+
+- Your assistant calls this program on your computer. The program calls `api.sneat.cloud` with your
+  sign-in. It never gives your sign-in to the assistant.
+- Everything that a tool returns goes to the assistant, and so to the company that provides it. That
+  includes the names of items, events and assets, and the notes of an asset that it opens.
+- What the assistant adds is visible to the other members of the Space.
+- Other members write some of the text that the assistant reads. The program marks it as data, but an
+  assistant can still be misled by it. Look at what it wants to change before you allow it.
+
+**If there is no answer**, the program repeats a change for up to 10 minutes. All tries carry the same ID,
+so that Sneat can recognise a change that it has already made. After that the assistant is told that the
+result is unknown.
+
+**What is counted.** A file on your computer, `mcp-usage.json`, counts for each day and each tool how many
+calls succeeded and how many failed, by the kind of failure. It has no names, titles, IDs or other text.
+It is never sent anywhere. `sneat mcp status` shows where it is.
+
 <!-- dev-approach:v1 -->
 ## Our approach to development
 

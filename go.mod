@@ -15,6 +15,9 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.13
 	github.com/dal-go/dalgo2openvaultdb v0.4.27
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
+	github.com/gofrs/flock v0.13.1
+	github.com/google/jsonschema-go v0.4.3
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/sneat-co/calendarius/backend v0.27.0
 	github.com/sneat-co/contactus/backend v0.15.0
 	github.com/sneat-co/listus/backend v0.1.19-0.20261225110922-75a8664def20
@@ -77,7 +80,6 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
-	github.com/gofrs/flock v0.13.1 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
@@ -97,6 +99,8 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/sahilm/fuzzy v0.1.3 // indirect
+	github.com/segmentio/asm v1.1.3 // indirect
+	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/sneat-co/sneat-ext-contracts/listus v0.0.13 // indirect
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2 // indirect
 	github.com/sneat-co/sneat-ext-contracts/trackus v0.2.0 // indirect
@@ -111,6 +115,7 @@ require (
 	github.com/strongo/slice v0.3.18 // indirect
 	github.com/strongo/validation v0.0.21 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect
+	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yuin/goldmark v1.7.8 // indirect
 	github.com/yuin/goldmark-emoji v1.0.5 // indirect
 	github.com/zalando/go-keyring v0.2.9 // indirect

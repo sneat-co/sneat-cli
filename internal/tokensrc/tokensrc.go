@@ -4,6 +4,7 @@ package tokensrc
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/sneat-co/sneat-cli/internal/session"
@@ -91,4 +92,21 @@ func FromEnvOrSession(getenv func(string) string, ctx context.Context, store Ses
 		}
 	}
 	return New(ctx, store, auth, now)
+}
+
+// Locked lets several calls use one source at the same time. Only one of them
+// refreshes and saves the session.
+type Locked struct {
+	mu     sync.Mutex
+	source oauth2.TokenSource
+}
+
+// NewLocked wraps source.
+func NewLocked(source oauth2.TokenSource) *Locked { return &Locked{source: source} }
+
+// Token returns the token of the wrapped source.
+func (l *Locked) Token() (*oauth2.Token, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.source.Token()
 }

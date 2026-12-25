@@ -3,11 +3,13 @@ package tokensrc
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/sneat-co/sneat-cli/internal/session"
 	"github.com/sneat-co/sneat-cli/internal/sneatauth"
+	"golang.org/x/oauth2"
 )
 
 type fakeStore struct {
@@ -105,3 +107,29 @@ func TestToken_SaveErrorAfterRefresh(t *testing.T) {
 		t.Fatalf("err = %v, want save boom", err)
 	}
 }
+
+// TestLocked checks that calls at the same time do not reach the source at the
+// same time. The race detector finds it if they do.
+func TestLocked(t *testing.T) {
+	n := 0
+	locked := NewLocked(tokenFunc(func() (*oauth2.Token, error) {
+		n++
+		return &oauth2.Token{AccessToken: "t"}, nil
+	}))
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if tok, err := locked.Token(); err != nil || tok.AccessToken != "t" {
+				t.Error(tok, err)
+			}
+		})
+	}
+	wg.Wait()
+	if n != 10 {
+		t.Errorf("asked %d times", n)
+	}
+}
+
+type tokenFunc func() (*oauth2.Token, error)
+
+func (f tokenFunc) Token() (*oauth2.Token, error) { return f() }

@@ -147,7 +147,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	if c.ts != nil {
 		tok, err := c.ts.Token()
 		if err != nil {
-			return err
+			return &TokenError{Err: err}
 		}
 		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 	}
@@ -156,12 +156,23 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, _ := io.ReadAll(resp.Body)
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("sneat api %s %s: http %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
+		return &StatusError{Method: method, Path: path, StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(data))}
 	}
-	if out != nil && len(data) > 0 {
-		return jsonv2.Unmarshal(data, out, jsonv1.DefaultOptionsV1())
+	if out == nil {
+		return nil
+	}
+	if readErr != nil {
+		return fmt.Errorf("sneat api %s %s: the answer was cut off: %w", method, path, readErr)
+	}
+	if len(data) > maxAnswerBytes {
+		return &AnswerError{Err: fmt.Errorf("sneat api %s %s: the answer is larger than %d bytes", method, path, maxAnswerBytes)}
+	}
+	if len(data) > 0 {
+		if err := jsonv2.Unmarshal(data, out, jsonv1.DefaultOptionsV1()); err != nil {
+			return &AnswerError{Err: err}
+		}
 	}
 	return nil
 }
