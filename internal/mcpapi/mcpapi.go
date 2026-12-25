@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
@@ -17,6 +16,8 @@ import (
 	"github.com/sneat-co/listus/backend/dto4listus"
 	"github.com/sneat-co/sneat-cli/internal/mcpserver"
 	"github.com/sneat-co/sneat-cli/internal/sneatapi"
+	"github.com/sneat-co/sneat-cli/internal/sneatauth"
+	"github.com/sneat-co/sneat-cli/internal/tokensrc"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
@@ -39,11 +40,17 @@ func failure(err error) error {
 
 func kindOf(err error) mcpserver.Kind {
 	if e, ok := errors.AsType[*sneatapi.TokenError](err); ok {
-		// Without an answer the sign-in may still be good.
-		if _, ok := errors.AsType[*url.Error](e); ok {
-			return mcpserver.KindUnavailable
+		if _, ok := errors.AsType[*tokensrc.RefreshError](e); ok {
+			// Only a refusal says that the sign-in is no good. After an outage
+			// or a limit at the token service it can still be used.
+			if refused, ok := errors.AsType[*sneatauth.StatusError](e); !ok || !refused.SignInEnded() {
+				return mcpserver.KindUnavailable
+			}
 		}
 		return mcpserver.KindSignIn
+	}
+	if _, ok := errors.AsType[*sneatapi.TooLargeError](err); ok {
+		return mcpserver.KindTooLarge
 	}
 	if _, ok := errors.AsType[*sneatapi.AnswerError](err); ok {
 		return mcpserver.KindBadAnswer
@@ -51,6 +58,9 @@ func kindOf(err error) mcpserver.Kind {
 	e, ok := errors.AsType[*sneatapi.StatusError](err)
 	if !ok {
 		return mcpserver.KindUnavailable // no answer, or one that was cut off
+	}
+	if e.NoSuchCall() {
+		return mcpserver.KindNotOffered
 	}
 	switch e.StatusCode {
 	case http.StatusBadRequest:
@@ -233,8 +243,30 @@ func (a API) CreateEvent(ctx context.Context, requestID string, event mcpserver.
 			return out, badAnswer("the answer names no event")
 		}
 		out.Removed = true
+		return out, nil
+	}
+	out.Title = created.Dbo.Title
+	if slot := created.Dbo.Slots[slotID]; slot != nil {
+		out.Start, out.End, out.TimeZone, out.WeeklyOn = storedStart(slot), storedEnd(slot), slot.TimeZone, slot.Weekdays
 	}
 	return out, nil
+}
+
+func storedStart(slot *dbo4calendarius.HappeningSlot) string {
+	return slot.Start.Date + "T" + slot.Start.Time
+}
+
+// storedEnd returns the end as the calendar reads it. An end without a date is
+// on the day of the start, or on the next day if its time is earlier.
+func storedEnd(slot *dbo4calendarius.HappeningSlot) string {
+	date := slot.End.Date
+	if date == "" {
+		date = slot.Start.Date
+		if day, err := time.Parse(time.DateOnly, date); err == nil && slot.End.Time < slot.Start.Time {
+			date = day.AddDate(0, 0, 1).Format(time.DateOnly)
+		}
+	}
+	return date + "T" + slot.End.Time
 }
 
 // Assets reads one page of the assets of a Space.

@@ -8,12 +8,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/sneat-cli/internal/mcpserver"
 	"github.com/sneat-co/sneat-cli/internal/sneatapi"
+	"github.com/sneat-co/sneat-cli/internal/sneatauth"
+	"github.com/sneat-co/sneat-cli/internal/tokensrc"
 	"golang.org/x/oauth2"
 )
 
@@ -51,19 +54,20 @@ func TestFailureKinds(t *testing.T) {
 		401: mcpserver.KindNoAccess,
 		403: mcpserver.KindNoAccess,
 		404: mcpserver.KindNotFound,
+		405: mcpserver.KindNotOffered,
 		409: mcpserver.KindConflict,
 		429: mcpserver.KindRefused,
 		500: mcpserver.KindUnavailable,
 		503: mcpserver.KindUnavailable,
 	} {
-		api, _ := answering(t, status, "raw")
+		api, _ := answering(t, status, `{"error":{"message":"raw"}}`)
 		_, err := api.Lists(t.Context(), "f1")
 		if got := kind(t, err); got != want {
 			t.Errorf("%d is %s, want %s", status, got, want)
 		}
 	}
 	// Every call reports its failure.
-	api, _ := answering(t, 404, "")
+	api, _ := answering(t, 404, `{"error":{"message":"raw"}}`)
 	ctx := t.Context()
 	calls := map[string]func() error{
 		"List":             func() error { _, err := api.List(ctx, "", "", ""); return err },
@@ -83,6 +87,16 @@ func TestFailureKinds(t *testing.T) {
 	}
 }
 
+// The API is older than this program and does not know the address.
+func TestFailureKinds_NoSuchCall(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	_, err := New(sneatapi.New(srv.URL, token{}, nil)).Lists(t.Context(), "f1")
+	if got := kind(t, err); got != mcpserver.KindNotOffered {
+		t.Error(got)
+	}
+}
+
 func TestFailureKinds_NoAnswer(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
@@ -97,22 +111,35 @@ func TestFailureKinds_NoAnswer(t *testing.T) {
 }
 
 func TestFailureKinds_SignIn(t *testing.T) {
-	for _, tt := range []struct {
+	renewal := func(err error) error { return &tokensrc.RefreshError{Err: err} }
+	for name, tt := range map[string]struct {
 		err  error
 		want mcpserver.Kind
 	}{
-		{errors.New("no session"), mcpserver.KindSignIn},
-		// The sign-in could not be renewed, because there was no answer.
-		{&url.Error{Op: "Post", URL: "x", Err: io.EOF}, mcpserver.KindUnavailable},
+		"nobody signed in":  {errors.New("no session"), mcpserver.KindSignIn},
+		"sign-in ended":     {renewal(&sneatauth.StatusError{StatusCode: 400, Message: "TOKEN_EXPIRED"}), mcpserver.KindSignIn},
+		"outage":            {renewal(&sneatauth.StatusError{StatusCode: 503}), mcpserver.KindUnavailable},
+		"too many requests": {renewal(&sneatauth.StatusError{StatusCode: 429, Message: "RESOURCE_EXHAUSTED"}), mcpserver.KindUnavailable},
+		"answer cut off":    {renewal(errors.New("unexpected end of JSON input")), mcpserver.KindUnavailable},
+		"no connection":     {renewal(&url.Error{Op: "Post", URL: "x", Err: io.EOF}), mcpserver.KindUnavailable},
 	} {
 		_, err := New(sneatapi.New("http://unused", token{tt.err}, nil)).Spaces(t.Context())
 		if got := kind(t, err); got != tt.want {
-			t.Errorf("%v is %s, want %s", tt.err, got, tt.want)
+			t.Errorf("%s is %s, want %s", name, got, tt.want)
 		}
 	}
 	api, _ := answering(t, 401, "")
 	if _, err := api.Spaces(t.Context()); kind(t, err) != mcpserver.KindSignIn {
 		t.Error(err)
+	}
+}
+
+func TestTooLarge(t *testing.T) {
+	api, sent := answering(t, 200, `{}`)
+	notes := strings.Repeat("x", sneatapi.MaxRequestBytes)
+	_, err := api.PatchAsset(t.Context(), requestID, mcpserver.AssetPatch{AssetFields: mcpserver.AssetFields{Notes: &notes}})
+	if err == nil || kind(t, err) != mcpserver.KindTooLarge || len(*sent) != 0 {
+		t.Error(err, len(*sent))
 	}
 }
 
@@ -187,19 +214,21 @@ func TestCreateEvent_Request(t *testing.T) {
 		end    time.Time
 		weekly []string
 		want   string
+		saved  string // the end that is reported
 	}{
 		{"single", start.Add(time.Hour), nil,
-			`"type":"single","status":"active","title":"Dentist","slots":{"s1":{"start":{"date":"2027-07-13","time":"15:00"},"end":{"time":"16:00"},"timeZone":"Europe/Dublin","repeats":"once"}}`},
+			`"type":"single","status":"active","title":"Dentist","slots":{"s1":{"start":{"date":"2027-07-13","time":"15:00"},"end":{"time":"16:00"},"timeZone":"Europe/Dublin","repeats":"once"}}`, "2027-07-13T16:00"},
 		{"over midnight", start.Add(10 * time.Hour), nil,
-			`"type":"single","status":"active","title":"Dentist","slots":{"s1":{"start":{"date":"2027-07-13","time":"15:00"},"end":{"date":"2027-07-14","time":"01:00"},"timeZone":"Europe/Dublin","repeats":"once"}}`},
+			`"type":"single","status":"active","title":"Dentist","slots":{"s1":{"start":{"date":"2027-07-13","time":"15:00"},"end":{"date":"2027-07-14","time":"01:00"},"timeZone":"Europe/Dublin","repeats":"once"}}`, "2027-07-14T01:00"},
 		{"weekly", start.Add(10 * time.Hour), []string{"tu", "th"},
-			`"type":"recurring","status":"active","title":"Dentist","slots":{"s1":{"start":{"date":"2027-07-13","time":"15:00"},"end":{"time":"01:00"},"timeZone":"Europe/Dublin","repeats":"weekly","weekdays":["tu","th"]}}`},
+			`"type":"recurring","status":"active","title":"Dentist","slots":{"s1":{"start":{"date":"2027-07-13","time":"15:00"},"end":{"time":"01:00"},"timeZone":"Europe/Dublin","repeats":"weekly","weekdays":["tu","th"]}}`, "2027-07-14T01:00"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			api, sent := answering(t, 201, `{"id":"h1"}`)
+			// The answer holds the event as it was stored.
+			api, sent := answering(t, 201, `{"id":"h1","dbo":{`+tt.want+`}}`)
 			created, err := api.CreateEvent(t.Context(), requestID, mcpserver.NewEvent{SpaceID: "f1", Title: "Dentist", Start: start, End: tt.end, TimeZone: "Europe/Dublin", WeeklyOn: tt.weekly})
-			if err != nil || created.ID != "h1" || created.Removed {
-				t.Fatal(created, err)
+			if want := (mcpserver.CreatedEvent{ID: "h1", Title: "Dentist", Start: "2027-07-13T15:00", End: tt.saved, TimeZone: "Europe/Dublin", WeeklyOn: tt.weekly}); err != nil || !reflect.DeepEqual(created, want) {
+				t.Fatalf("got %+v, %v, want %+v", created, err, want)
 			}
 			if want := `{"spaceID":"f1","happening":{` + tt.want + `},"requestID":"` + requestID + `"}`; string(*sent) != want {
 				t.Errorf("sent %s\nwant %s", *sent, want)
@@ -224,7 +253,7 @@ func TestCreateEvent_Repeated(t *testing.T) {
 		`{` + applied + `}`:           {ID: "x1", AlreadyApplied: at, RemovedSince: mcpserver.RemovedSince{Removed: true}},
 	} {
 		api, _ := answering(t, 201, answer)
-		if got, err := api.CreateEvent(t.Context(), requestID, mcpserver.NewEvent{}); err != nil || got != want {
+		if got, err := api.CreateEvent(t.Context(), requestID, mcpserver.NewEvent{}); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, %v", answer, got, err)
 		}
 	}

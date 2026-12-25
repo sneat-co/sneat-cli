@@ -13,6 +13,7 @@ import (
 
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 	"github.com/sneat-co/listus/backend/dto4listus"
+	"github.com/sneat-co/sneat-cli/internal/sneatapi"
 )
 
 type obj = map[string]any
@@ -75,6 +76,10 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body obj
 	raw := json.RawMessage{}
 	if r.Method == http.MethodPost {
+		if int(r.ContentLength) > sneatapi.MaxRequestBytes {
+			refuse(http.StatusBadRequest)
+			return
+		}
 		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil || json.Unmarshal(raw, &body) != nil {
 			refuse(http.StatusBadRequest)
 			return
@@ -86,15 +91,21 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// change makes a change once per request ID.
-	change := func(status int, make func() (ids []string, body obj), again func(ids []string) obj) {
+	// change makes a change once per request ID. As in the server, access and
+	// the request ID come first, and what depends on stored data comes after:
+	// make returns another status if it refuses the change.
+	change := func(status int, make func() (refused int, ids []string, body obj), again func(ids []string) obj) {
 		id, _ := body["requestID"].(string)
 		f.changes = append(f.changes, id)
 		delete(body, "requestID")
 		var out obj
 		if old, ok := f.receipts[id]; !ok {
 			var ids []string
-			ids, out = make()
+			var refused int
+			if refused, ids, out = make(); refused != 0 {
+				refuse(refused)
+				return
+			}
 			f.receipts[id] = receipt{body, ids}
 		} else if !reflect.DeepEqual(old.content, any(body)) {
 			refuse(http.StatusConflict)
@@ -156,7 +167,7 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return out
 		}
-		change(201, func() (ids []string, out obj) {
+		change(201, func() (refused int, ids []string, out obj) {
 			items, open := []obj{}, []string{}
 			for _, item := range req.Items {
 				i := slices.IndexFunc(f.items, func(old obj) bool { return old["title"] == item.Title })
@@ -170,7 +181,7 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, f.items[i]["id"].(string))
 				items = append(items, stored(f.items[i]))
 			}
-			return ids, obj{"items": items, "alreadyOpen": open}
+			return 0, ids, obj{"items": items, "alreadyOpen": open}
 		}, func(ids []string) obj {
 			items := []obj{}
 			for _, item := range f.byID(ids) {
@@ -184,15 +195,14 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusBadRequest)
 			return
 		}
-		if len(f.byID(req.ItemIDs)) == 0 {
-			refuse(http.StatusNotFound)
-			return
-		}
-		change(200, func() ([]string, obj) {
+		change(200, func() (int, []string, obj) {
+			if len(f.byID(req.ItemIDs)) == 0 {
+				return http.StatusNotFound, nil, nil
+			}
 			for _, item := range f.byID(req.ItemIDs) {
 				item["isDone"] = req.IsDone
 			}
-			return req.ItemIDs, obj{"items": f.byID(req.ItemIDs)}
+			return 0, req.ItemIDs, obj{"items": f.byID(req.ItemIDs)}
 		}, func(ids []string) obj { return obj{"items": f.byID(ids)} })
 	case "GET /v0/happenings/agenda":
 		zone := q.Get("timeZone")
@@ -218,10 +228,10 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusBadRequest)
 			return
 		}
-		change(201, func() ([]string, obj) {
+		change(201, func() (int, []string, obj) {
 			f.events = append(f.events, req)
 			id := "h" + strconv.Itoa(len(f.events))
-			return []string{id}, obj{"id": id, "dbo": req.Happening}
+			return 0, []string{id}, obj{"id": id, "dbo": req.Happening}
 		}, func(ids []string) obj { return obj{"id": ids[0], "dbo": req.Happening} })
 	case "GET /v0/assetus/assets":
 		if _, _, out, ok := page(1); ok {
@@ -235,22 +245,21 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(200, obj{"id": "car", "asset": f.car, "owner": obj{"spaceID": "f1"}, "revision": f.rev()})
 	case "POST /v0/assetus/create_asset":
-		change(201, func() ([]string, obj) {
-			return []string{"new"}, obj{"id": "new", "asset": obj{"name": body["name"], "category": body["category"]}, "revision": "1"}
+		change(201, func() (int, []string, obj) {
+			return 0, []string{"new"}, obj{"id": "new", "asset": obj{"name": body["name"], "category": body["category"]}, "revision": "1"}
 		}, func(ids []string) obj { return obj{"id": ids[0]} })
 	case "POST /v0/assetus/patch_asset":
-		if body["revision"] != f.rev() {
-			refuse(http.StatusConflict)
-			return
-		}
-		change(200, func() ([]string, obj) {
+		change(200, func() (int, []string, obj) {
+			if body["revision"] != f.rev() {
+				return http.StatusConflict, nil, nil
+			}
 			for _, field := range []string{"notes", "dateInsuredTill"} {
 				if v, ok := body[field]; ok {
 					f.car[field] = v
 				}
 			}
 			f.revision++
-			return []string{"car"}, obj{"id": "car", "asset": f.car, "revision": f.rev()}
+			return 0, []string{"car"}, obj{"id": "car", "asset": f.car, "revision": f.rev()}
 		}, func([]string) obj { return obj{"id": "car", "asset": f.car, "revision": f.rev()} })
 	default:
 		f.t.Errorf("%s %s is not in the contract", r.Method, r.URL.Path)

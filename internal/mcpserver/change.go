@@ -2,17 +2,28 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/sha256"
+	jsonv2 "encoding/json/v2"
 	"time"
 	"uuid"
 )
 
 const (
-	// repeatFor is how long a change is repeated while there is no answer.
-	repeatFor = 10 * time.Minute
-	// answerWithin is how long one try waits for its answer.
-	answerWithin = 30 * time.Second
+	// readWithin is how long a read waits for its answer.
+	readWithin = 30 * time.Second
+
+	// repeatFor is how long one call repeats a change that gets no answer.
+	// Assistants give up on a tool after about a minute, some of them without
+	// telling the model why, so the tool has to answer before that.
+	repeatFor = 45 * time.Second
+	// tryFor is how long one try waits for its answer.
+	tryFor       = 20 * time.Second
 	firstPause   = time.Second
-	longestPause = time.Minute
+	longestPause = 8 * time.Second
+
+	// rememberFor is how long the same call continues a change whose outcome
+	// the assistant does not know.
+	rememberFor = 10 * time.Minute
 )
 
 // Clock lets tests run through the repeating of a change without waiting.
@@ -38,8 +49,8 @@ func (realClock) Sleep(ctx context.Context, d time.Duration) error {
 }
 
 // read makes one call that changes nothing. The assistant can repeat it.
-func read[T any](ctx context.Context, s *server, conflict string, call func(context.Context) (T, error)) (T, error) {
-	tryCtx, cancel := context.WithTimeout(ctx, answerWithin)
+func read[T any](ctx context.Context, s *server, on advice, call func(context.Context) (T, error)) (T, error) {
+	tryCtx, cancel := context.WithTimeout(ctx, readWithin)
 	defer cancel()
 	result, err := call(tryCtx)
 	if err == nil {
@@ -47,7 +58,7 @@ func read[T any](ctx context.Context, s *server, conflict string, call func(cont
 	}
 	kind := kindOf(err)
 	if kind != KindUnavailable {
-		return result, &failure{kind, s.refusal(kind, conflict)}
+		return result, &failure{kind, s.refusal(kind, on)}
 	}
 	if ctx.Err() != nil {
 		return result, &failure{KindStopped, "The call was stopped before Sneat answered. Nothing was changed. It is safe to call again."}
@@ -55,53 +66,157 @@ func read[T any](ctx context.Context, s *server, conflict string, call func(cont
 	return result, &failure{kind, "Sneat did not answer. Nothing was changed. It is safe to call again in a moment."}
 }
 
-// change makes a change once, however often it has to ask. All tries carry the
-// same request ID, so Sneat recognises a change that it has already made. It
-// repeats only while there is no answer.
-func change[T any](ctx context.Context, s *server, conflict string, call func(ctx context.Context, requestID string) (T, error)) (T, error) {
-	var none T
-	requestID := uuid.NewV4().String()
+// changeKey stands for a tool and its exact input. It is a hash, so that the
+// server does not hold on to what people write.
+type changeKey [sha256.Size]byte
+
+// openChange is a change that is being made, or whose outcome the assistant
+// does not know. Calls with the same tool and input share its request ID, so
+// that Sneat makes the change once.
+type openChange struct {
+	requestID string
+	// calls is the number of calls that are being answered.
+	calls int
+	// open is the number of calls that ended without telling the outcome. The
+	// assistant may make each of them again.
+	open int
+	// unanswered is set once a try got no answer. From then on Sneat may have
+	// made the change.
+	unanswered bool
+	// until is when the outcome does not matter any more.
+	until time.Time
+}
+
+// beginChange returns the open change for this input, or a new one.
+func (s *server) beginChange(tool string, input any) (changeKey, *openChange) {
+	data, err := jsonv2.Marshal(input)
+	if err != nil {
+		panic(err) // the input was read from JSON, so it has a JSON form
+	}
+	key := changeKey(sha256.Sum256(append([]byte(tool+"\n"), data...)))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.clock.Now()
+	for k, c := range s.changes {
+		if c.calls == 0 && !now.Before(c.until) {
+			delete(s.changes, k)
+		}
+	}
+	c := s.changes[key]
+	if c == nil {
+		c = &openChange{requestID: uuid.NewV4().String()}
+		s.changes[key] = c
+	} else if c.open > 0 {
+		c.open-- // this is the call that was to be made again
+	}
+	c.calls++
+	return key, c
+}
+
+// endChange forgets the change, unless the assistant still needs its ID.
+func (s *server) endChange(key changeKey, c *openChange, told bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.calls--
+	if !told {
+		c.open++
+		c.until = s.clock.Now().Add(rememberFor)
+	}
+	if c.calls == 0 && c.open == 0 {
+		delete(s.changes, key)
+	}
+}
+
+// noteUnanswered records that Sneat may have made the change.
+func (s *server) noteUnanswered(c *openChange) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.unanswered = true
+}
+
+func (s *server) mayBeMade(c *openChange) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return c.unanswered
+}
+
+// change makes a change once, however often it has to ask. It repeats only
+// while there is no answer, and always with the same request ID, by which Sneat
+// recognises a change that it has already made. If the outcome stays unknown,
+// the next call with the same input goes on with that ID.
+func change[In, Out any](
+	ctx context.Context, s *server, tool string, input In, on advice,
+	call func(ctx context.Context, requestID string) (Out, error),
+) (Out, error) {
+	key, c := s.beginChange(tool, input)
+	result, err := repeat(ctx, s, func(ctx context.Context) (Out, error) {
+		result, err := call(ctx, c.requestID)
+		if err != nil && kindOf(err) == KindUnavailable {
+			s.noteUnanswered(c)
+		}
+		return result, err
+	})
+	if err == nil {
+		// If the call was stopped, nobody hears of the success.
+		s.endChange(key, c, ctx.Err() == nil)
+		return result, nil
+	}
+	var none Out
+	if f, ok := err.(*failure); ok {
+		s.endChange(key, c, false)
+		return none, f
+	}
+	kind := kindOf(err)
+	text := s.refusal(kind, on)
+	told := true
+	switch kind {
+	case KindTooLarge, KindInvalid, KindNotFound, KindConflict:
+		// The first is never sent. For the others Sneat looks for the request
+		// ID first, so the change was not made by an earlier try either.
+		text += " Nothing was changed."
+	case KindBadAnswer, KindInternal:
+		told = false
+		text += " It is not known whether the change was made, so read the data before anything else."
+	default:
+		if told = !s.mayBeMade(c); told {
+			text += " Nothing was changed."
+		} else {
+			text += " An earlier try got no answer, so it is not known whether the change was made."
+		}
+	}
+	s.endChange(key, c, told)
+	return none, &failure{kind, text}
+}
+
+// repeat calls until there is an answer. It returns a *failure if there is none
+// in time, and otherwise what call returned.
+func repeat[Out any](ctx context.Context, s *server, call func(context.Context) (Out, error)) (Out, error) {
 	started := s.clock.Now()
-	for pause, unanswered := firstPause, false; ; pause = min(2*pause, longestPause) {
+	for pause := firstPause; ; pause = min(2*pause, longestPause) {
 		left := repeatFor - s.clock.Now().Sub(started)
-		tryCtx, cancel := context.WithTimeout(ctx, min(answerWithin, left))
-		result, err := call(tryCtx, requestID)
+		tryCtx, cancel := context.WithTimeout(ctx, min(tryFor, left))
+		result, err := call(tryCtx)
 		cancel()
-		if err == nil {
-			return result, nil
+		if err == nil || kindOf(err) != KindUnavailable {
+			return result, err
 		}
-		if kind := kindOf(err); kind != KindUnavailable {
-			return none, s.refusedChange(kind, conflict, unanswered)
-		}
-		unanswered = true
 		if ctx.Err() != nil {
-			return none, unknownResult("The call was stopped before Sneat answered.")
+			return result, unknownResult("The call was stopped before Sneat answered.")
 		}
 		if s.clock.Now().Add(pause).Sub(started) >= repeatFor {
-			return none, unknownResult("Sneat did not answer for 10 minutes.")
+			return result, unknownResult("Sneat did not answer.")
 		}
 		if s.clock.Sleep(ctx, pause) != nil {
-			return none, unknownResult("The call was stopped before Sneat answered.")
+			return result, unknownResult("The call was stopped before Sneat answered.")
 		}
 		if s.gate() != "" {
-			return none, unknownResult("The person turned the connection off before Sneat answered.")
+			return result, unknownResult("The person turned the connection off before Sneat answered.")
 		}
 	}
 }
 
 func unknownResult(what string) error {
-	return &failure{KindUnknownResult, what + " It is not known whether the change was made. Do not repeat the call: that could make the change twice. Read the data first, look for the change, and tell the person."}
-}
-
-func (s *server) refusedChange(kind Kind, conflict string, unanswered bool) error {
-	text := s.refusal(kind, conflict)
-	switch {
-	case kind == KindBadAnswer, kind == KindInternal:
-		text += " It is not known whether the change was made, so read the data before anything else."
-	case unanswered:
-		text += " An earlier try of this call got no answer, so read the data to see whether the change was made."
-	default:
-		text += " Nothing was changed."
-	}
-	return &failure{kind, text}
+	return &failure{KindUnknownResult, what + " It is not known whether the change was made. " +
+		"To find out, call this tool again with exactly the same input within 10 minutes. That is safe: the change is not made twice. " +
+		"Later, or with any other input, it could be made twice, so read the data first."}
 }

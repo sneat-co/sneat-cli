@@ -88,12 +88,12 @@ func (c *Client) Asset(ctx context.Context, spaceID, assetID string) (out AssetA
 
 // CreateAsset POSTs assetus/create_asset.
 func (c *Client) CreateAsset(ctx context.Context, req CreateAssetRequest) (out AssetAnswer, err error) {
-	err = c.do(ctx, http.MethodPost, "assetus/create_asset", req, &out)
+	err = c.change(ctx, "assetus/create_asset", req, &out)
 	return
 }
 
 // PatchAsset POSTs assetus/patch_asset, which changes only the fields sent.
 func (c *Client) PatchAsset(ctx context.Context, req PatchAssetRequest) (out AssetAnswer, err error) {
-	err = c.do(ctx, http.MethodPost, "assetus/patch_asset", req, &out)
+	err = c.change(ctx, "assetus/patch_asset", req, &out)
 	return
 }

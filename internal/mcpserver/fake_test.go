@@ -17,6 +17,7 @@ var errSecret = errors.New("raw body: milk for Alice")
 // Changes are recorded with their request IDs.
 type fakeAPI struct {
 	fail       func(try int) error
+	trying     func(context.Context) // called at the start of adding items
 	requestIDs []string
 
 	spaces  []Space
@@ -35,7 +36,7 @@ func newFakeAPI() *fakeAPI {
 		spaces:  []Space{{ID: "f1", Type: "family"}},
 		added:   AddedListItems{Items: []ListItem{{ID: "a", Title: "milk"}}},
 		marked:  MarkedListItems{Items: []ListItem{{ID: "a", Title: "milk", Done: true}}},
-		created: CreatedEvent{ID: "h1"},
+		created: CreatedEvent{ID: "h1", Title: "Dentist", Start: "2027-01-12T15:00", End: "2027-01-12T16:00", TimeZone: "Europe/Dublin"},
 		events:  EventsPage{Events: []Event{{ID: "h1"}}, Unreadable: []UnreadableEvent{}},
 		assets:  AssetsPage{Assets: []Asset{{ID: "car", Notes: "long", Description: "long", Revision: "r1"}}},
 		saved:   SavedAsset{Asset: &Asset{ID: "car"}},
@@ -64,7 +65,10 @@ func (f *fakeAPI) List(_ context.Context, _, listID, _ string) (ListPage, error)
 	return ListPage{ID: listID, Items: []ListItem{}}, f.read()
 }
 
-func (f *fakeAPI) AddListItems(_ context.Context, requestID string, _ NewListItems) (AddedListItems, error) {
+func (f *fakeAPI) AddListItems(ctx context.Context, requestID string, _ NewListItems) (AddedListItems, error) {
+	if f.trying != nil {
+		f.trying(ctx)
+	}
 	return f.added, f.changed(requestID)
 }
 

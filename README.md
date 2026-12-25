@@ -90,9 +90,10 @@ running. The assistant starts `sneat mcp serve --stdio` itself.
 - Other members write some of the text that the assistant reads. The program marks it as data, but an
   assistant can still be misled by it. Look at what it wants to change before you allow it.
 
-**If there is no answer**, the program repeats a change for up to 10 minutes. All tries carry the same ID,
-so that Sneat can recognise a change that it has already made. After that the assistant is told that the
-result is unknown.
+**If there is no answer**, the program repeats a change for up to 45 seconds. Then it tells the assistant
+that the result is unknown, and that it may make the same call again. For 10 minutes the same call carries
+the same ID, so that Sneat recognises a change that it has already made and does not make it twice. The
+program remembers this in memory only, so it is forgotten when the assistant restarts the program.
 
 **What is counted.** A file on your computer, `mcp-usage.json`, counts for each day and each tool how many
 calls succeeded and how many failed, by the kind of failure. It has no names, titles, IDs or other text.

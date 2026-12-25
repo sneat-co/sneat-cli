@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/sneat-co/calendarius/backend/dbo4calendarius"
 	"github.com/sneat-co/calendarius/backend/dto4calendarius"
 )
 
@@ -132,15 +133,22 @@ type AddEventRequest struct {
 	RequestID string `json:"requestID,omitempty"`
 }
 
+// EventRecord is the part of a stored event that this client reads.
+type EventRecord struct {
+	Title string                                    `json:"title"`
+	Slots map[string]*dbo4calendarius.HappeningSlot `json:"slots"`
+}
+
 // AddEventResponse is the answer to AddEvent. After a repeated request the ID
 // is empty if the event was removed since.
 type AddEventResponse struct {
 	ID             string          `json:"id"`
+	Dbo            EventRecord     `json:"dbo"`
 	AlreadyApplied *AlreadyApplied `json:"alreadyApplied"`
 }
 
 // AddEvent POSTs happenings/create_happening with a request ID.
 func (c *Client) AddEvent(ctx context.Context, req AddEventRequest) (out AddEventResponse, err error) {
-	err = c.do(ctx, http.MethodPost, calendariusPath("/v0/happenings/create_happening"), req, &out)
+	err = c.change(ctx, calendariusPath("/v0/happenings/create_happening"), req, &out)
 	return
 }

@@ -82,10 +82,11 @@ type NewListItems struct {
 	Items   []NewListItem
 }
 
-// AlreadyApplied is part of the result of a change. An earlier try of the same
-// call can have made the change while its answer was lost.
+// AlreadyApplied is part of the result of a change. An earlier call with the
+// same input, or an earlier try of this one, can have made the change while its
+// answer was lost.
 type AlreadyApplied struct {
-	At string `json:"already_applied_at,omitempty" jsonschema:"set if an earlier try of this same call had made the change. The records are shown as they are now"`
+	At string `json:"already_applied_at,omitempty" jsonschema:"set if this change had been made before, when its answer was lost, and was not made again. The records are shown as they are now"`
 }
 
 // AddedListItems is the result of adding items.
@@ -161,9 +162,14 @@ type NewEvent struct {
 	WeeklyOn []string
 }
 
-// CreatedEvent is the result of creating an event.
+// CreatedEvent is the result of creating an event: what the calendar holds now.
 type CreatedEvent struct {
-	ID string `json:"event_id"`
+	ID       string   `json:"event_id"`
+	Title    string   `json:"title,omitempty"`
+	Start    string   `json:"start,omitempty" jsonschema:"as saved: the local time in time_zone. For a weekly event, the first one"`
+	End      string   `json:"end,omitempty" jsonschema:"as saved: the local time in time_zone"`
+	TimeZone string   `json:"time_zone,omitempty" jsonschema:"as saved"`
+	WeeklyOn []string `json:"repeats_weekly_on,omitempty" jsonschema:"as saved. Absent for a single event"`
 	AlreadyApplied
 	RemovedSince
 }

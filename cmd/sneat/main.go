@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -195,11 +194,10 @@ func newEnv(info buildinfo.Info) (commands.Env, error) {
 			return sneatapi.New(cfg.APIBaseURL, ts, nil), nil
 		},
 		NewMCPAPI: func(cfg config.Config) mcpserver.API {
-			// The server runs for days, so nothing may wait forever.
-			httpClient := &http.Client{Timeout: time.Minute}
-			auth := sneatauth.New(sneatauth.Options{APIKey: cfg.APIKey, AuthEmulatorHost: cfg.AuthEmulatorHost, HTTPClient: httpClient})
-			ts := tokensrc.NewLocked(tokensrc.FromEnvOrSession(os.Getenv, context.Background(), store, auth, time.Now))
-			return mcpapi.New(sneatapi.New(cfg.APIBaseURL, ts, httpClient))
+			// Each call of a tool brings a context with a deadline.
+			auth := sneatauth.New(sneatauth.Options{APIKey: cfg.APIKey, AuthEmulatorHost: cfg.AuthEmulatorHost})
+			ts := tokensrc.NewShared(tokensrc.FromEnvOrSession(os.Getenv, context.Background(), store, auth, time.Now))
+			return mcpapi.New(sneatapi.New(cfg.APIBaseURL, ts, nil))
 		},
 		IsTerminal:     func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
 		RunContactForm: commands.RunContactForm,

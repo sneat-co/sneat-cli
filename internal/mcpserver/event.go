@@ -80,9 +80,9 @@ func localTime(field, value string, zone *time.Location) (time.Time, error) {
 	for _, layout := range []string{clockLayout, clockLayout + ":05"} {
 		if t, err := time.ParseInLocation(layout, value, zone); err == nil {
 			if t.Format(layout) != value {
-				return t, invalid("The %s does not exist in this time zone: the clock is moved forward then.", field)
+				return t, invalid("The %s does not exist in this time zone: the clock is moved forward over it that day. Ask the person for another time.", field)
 			}
-			return wholeMinute(field, t)
+			return checkedTime(field, t)
 		}
 	}
 	for _, layout := range []string{clockLayout + "Z07:00", time.RFC3339} {
@@ -91,13 +91,19 @@ func localTime(field, value string, zone *time.Location) (time.Time, error) {
 			if t.Format(clockLayout) != value[:len(clockLayout)] {
 				return t, invalid("The %s has a UTC offset that time_zone does not have then. Send the local time without an offset.", field)
 			}
-			return wholeMinute(field, t)
+			return checkedTime(field, t)
 		}
 	}
 	return time.Time{}, invalid("The %s must be a date and time like 2027-01-12T15:00.", field)
 }
 
-func wholeMinute(field string, t time.Time) (time.Time, error) {
+// checkedTime refuses what the calendar cannot hold. It stores the time on the
+// clock and the zone, which do not tell apart the two times that an hour has
+// when the clock is moved back.
+func checkedTime(field string, t time.Time) (time.Time, error) {
+	if happensTwice(t) {
+		return t, invalid("The %s is in an hour that comes twice that day, because the clock is moved back. The calendar cannot tell the two apart. Ask the person for a time outside that hour.", field)
+	}
 	if t.Second() != 0 || t.Nanosecond() != 0 {
 		return t, invalid("The %s must be a whole minute.", field)
 	}
@@ -129,4 +135,18 @@ func (in eventsListInput) query() (query EventsQuery, err error) {
 		_, err = loadZone(in.TimeZone)
 	}
 	return query, err
+}
+
+// happensTwice reports whether the clock of t's zone shows the same time at
+// another moment. That can only be with the offset of the day before or after.
+func happensTwice(t time.Time) bool {
+	_, offset := t.Zone()
+	for _, near := range []time.Time{t.AddDate(0, 0, -1), t.AddDate(0, 0, 1)} {
+		_, other := near.Zone()
+		twin := t.Add(time.Duration(offset-other) * time.Second)
+		if !twin.Equal(t) && twin.Format(clockLayout) == t.Format(clockLayout) {
+			return true
+		}
+	}
+	return false
 }

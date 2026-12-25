@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,10 @@ import (
 
 // maxItems is how many records one call may change.
 const maxItems = 100
+
+// forChanges is in the description of every tool that changes something. An
+// assistant that gave up waiting has no result to read this from.
+const forChanges = " One call takes at most 7 KB of text. If a call times out, call again with exactly the same input: the change is not made twice."
 
 const whichSpace = " If the person has several Spaces and did not say which one, ask."
 
@@ -81,7 +86,7 @@ type otherAmount struct {
 
 type listItemsSetDoneOutput struct {
 	Items    []ListItem `json:"items" jsonschema:"the items as they are on the list now"`
-	NotFound []string   `json:"not_found,omitempty" jsonschema:"the item_ids that are not on the list, so nothing was marked for them"`
+	NotFound []string   `json:"not_found,omitempty" jsonschema:"the item_ids that are not on the list now"`
 	Note     string     `json:"note,omitempty" jsonschema:"tell the person this"`
 	AlreadyApplied
 	Link string `json:"link,omitempty" jsonschema:"the list in the Sneat App"`
@@ -89,12 +94,7 @@ type listItemsSetDoneOutput struct {
 
 type eventCreateOutput struct {
 	CreatedEvent
-	Title    string   `json:"title"`
-	Start    string   `json:"start" jsonschema:"as it was saved, with the UTC offset"`
-	End      string   `json:"end" jsonschema:"as it was saved, with the UTC offset"`
-	TimeZone string   `json:"time_zone"`
-	Weekly   []string `json:"repeats_weekly_on" jsonschema:"empty for a single event"`
-	Link     string   `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Link string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
 }
 
 // The hints say what a tool can do at worst. No tool reaches beyond Sneat.
@@ -123,16 +123,16 @@ func (s *server) addTools(m *mcp.Server) map[string]bool {
 		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+whichSpace,
 		s.listGet)
 	add(m, names, "list_items_add", "Add items to a list", adds,
-		"Adds items to a list. An item that is already on the list is not added again and keeps its quantity: if it was done, it is opened again, and if it was open, it is named in already_open. The other members of the Space see the items."+whichSpace,
+		"Adds items to a list. An item that is already on the list is not added again and keeps its quantity: if it was done, it is opened again, and if it was open, it is named in already_open. The other members of the Space see the items."+forChanges+whichSpace,
 		s.listItemsAdd)
 	add(m, names, "list_items_set_done", "Mark list items", changesIdempotent,
-		"Marks items of a list as done, for example bought, or opens them again."+whichSpace,
+		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
 		s.listItemsSetDone)
 	add(m, names, "events_list", "List events", readOnly,
 		"Lists what is on in a Space from one date to another. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
 		s.eventsList)
 	add(m, names, "event_create", "Create an event", adds,
-		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+whichSpace,
+		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+whichSpace,
 		s.eventCreate)
 	add(m, names, "assets_list", "List assets", readOnly,
 		"Lists what a Space owns, such as cars, homes, appliances and documents, with the dates when an insurance or a certificate ends. An insurance can also be a document of its own, with document_expires_on and covers_asset_id. Notes and descriptions come only from asset_get."+whichSpace,
@@ -141,7 +141,7 @@ func (s *server) addTools(m *mcp.Server) map[string]bool {
 		"Reads one asset with its notes and its revision, which asset_save needs."+whichSpace,
 		s.assetGet)
 	add(m, names, "asset_save", "Save an asset", changes,
-		"Adds an asset, or changes one. To add, leave out asset_id and give at least name and category. To change, first call asset_get, then give asset_id, its revision and only the fields to change. An empty text clears an optional field."+whichSpace,
+		"Adds an asset, or changes one. To add, leave out asset_id and give at least name and category. To change, first call asset_get, then give asset_id, its revision and only the fields to change. An empty text clears an optional field."+forChanges+whichSpace,
 		s.assetSave)
 	return names
 }
@@ -194,7 +194,7 @@ func inputSchema[T any]() *jsonschema.Schema {
 }
 
 func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutput, err error) {
-	out.Spaces, err = read(ctx, s, recordChanged, s.api.Spaces)
+	out.Spaces, err = read(ctx, s, onRecord, s.api.Spaces)
 	s.rememberSpaces(out.Spaces)
 	for i := range out.Spaces {
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
@@ -203,7 +203,7 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 }
 
 func (s *server) listsList(ctx context.Context, in spaceInput) (out listsListOutput, err error) {
-	out.Lists, err = read(ctx, s, recordChanged, func(ctx context.Context) ([]List, error) {
+	out.Lists, err = read(ctx, s, onRecord, func(ctx context.Context) ([]List, error) {
 		return s.api.Lists(ctx, in.SpaceID)
 	})
 	for i := range out.Lists {
@@ -213,7 +213,7 @@ func (s *server) listsList(ctx context.Context, in spaceInput) (out listsListOut
 }
 
 func (s *server) listGet(ctx context.Context, in listGetInput) (out ListPage, err error) {
-	out, err = read(ctx, s, pageChanged, func(ctx context.Context) (ListPage, error) {
+	out, err = read(ctx, s, onPage, func(ctx context.Context) (ListPage, error) {
 		return s.api.List(ctx, in.SpaceID, in.ListID, in.Cursor)
 	})
 	out.Link = s.listLink(in.SpaceID, in.ListID)
@@ -233,7 +233,7 @@ func (s *server) listItemsAdd(ctx context.Context, in listItemsAddInput) (out li
 			return out, invalid("Item %d has a unit but no quantity.", i+1)
 		}
 	}
-	out.AddedListItems, err = change(ctx, s, recordChanged, func(ctx context.Context, requestID string) (AddedListItems, error) {
+	out.AddedListItems, err = change(ctx, s, "list_items_add", in, onItems, func(ctx context.Context, requestID string) (AddedListItems, error) {
 		return s.api.AddListItems(ctx, requestID, NewListItems(in))
 	})
 	if err != nil {
@@ -245,11 +245,11 @@ func (s *server) listItemsAdd(ctx context.Context, in listItemsAddInput) (out li
 }
 
 // compare looks for differences between the items sent and the items on the
-// list. The answer has one item for each one sent, in the same order, unless
-// somebody removed some between two tries.
+// list. The first answer has one item for each one sent, in the same order. A
+// later one has only those that are still there.
 func (out *listItemsAddOutput) compare(sent []NewListItem) {
 	if len(out.Items) != len(sent) {
-		out.Note = "Not all items are on the list: somebody removed some of them since they were added. Do not add them again."
+		out.Note = fmt.Sprintf("The items were added. The list shows %d of the %d now. Do not add the others again without asking the person.", len(out.Items), len(sent))
 		return
 	}
 	for i, stored := range out.Items {
@@ -268,7 +268,7 @@ func (s *server) listItemsSetDone(ctx context.Context, in listItemsSetDoneInput)
 	if slices.Contains(in.ItemIDs, "") {
 		return out, invalid("An item_id is empty.")
 	}
-	marked, err := change(ctx, s, recordChanged, func(ctx context.Context, requestID string) (MarkedListItems, error) {
+	marked, err := change(ctx, s, "list_items_set_done", in, onItems, func(ctx context.Context, requestID string) (MarkedListItems, error) {
 		return s.api.SetListItemsDone(ctx, requestID, ListItemsDone(in))
 	})
 	out = listItemsSetDoneOutput{
@@ -285,6 +285,9 @@ func (s *server) listItemsSetDone(ctx context.Context, in listItemsSetDoneInput)
 	}
 	if len(out.NotFound) > 0 {
 		out.Note = "The items in not_found are not on this list, so they were not marked."
+		if out.At != "" {
+			out.Note = "This change had been made before. The items in not_found are not on the list now. They may have been marked and then removed."
+		}
 	}
 	return out, err
 }
@@ -294,7 +297,7 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if err != nil {
 		return out, err
 	}
-	out, err = read(ctx, s, pageChanged, func(ctx context.Context) (EventsPage, error) {
+	out, err = read(ctx, s, onPage, func(ctx context.Context) (EventsPage, error) {
 		return s.api.Events(ctx, query)
 	})
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
@@ -311,13 +314,10 @@ func (s *server) eventCreate(ctx context.Context, in eventCreateInput) (out even
 	if err != nil {
 		return out, err
 	}
-	created, err := change(ctx, s, recordChanged, func(ctx context.Context, requestID string) (CreatedEvent, error) {
+	created, err := change(ctx, s, "event_create", in, onEvent, func(ctx context.Context, requestID string) (CreatedEvent, error) {
 		return s.api.CreateEvent(ctx, requestID, event)
 	})
-	out = eventCreateOutput{
-		CreatedEvent: created, Title: event.Title, TimeZone: event.TimeZone, Weekly: append([]string{}, event.WeeklyOn...),
-		Start: event.Start.Format(time.RFC3339), End: event.End.Format(time.RFC3339),
-	}
+	out.CreatedEvent = created
 	if !created.Removed {
 		out.Link = s.link(in.SpaceID, "happening", created.ID)
 	}
@@ -325,7 +325,7 @@ func (s *server) eventCreate(ctx context.Context, in eventCreateInput) (out even
 }
 
 func (s *server) assetsList(ctx context.Context, in assetsListInput) (out AssetsPage, err error) {
-	out, err = read(ctx, s, pageChanged, func(ctx context.Context) (AssetsPage, error) {
+	out, err = read(ctx, s, onPage, func(ctx context.Context) (AssetsPage, error) {
 		return s.api.Assets(ctx, in.SpaceID, in.Cursor)
 	})
 	for i := range out.Assets {
@@ -338,7 +338,7 @@ func (s *server) assetsList(ctx context.Context, in assetsListInput) (out Assets
 }
 
 func (s *server) assetGet(ctx context.Context, in assetGetInput) (out Asset, err error) {
-	out, err = read(ctx, s, recordChanged, func(ctx context.Context) (Asset, error) {
+	out, err = read(ctx, s, onRecord, func(ctx context.Context) (Asset, error) {
 		return s.api.Asset(ctx, in.SpaceID, in.AssetID)
 	})
 	out.Link = s.link(in.SpaceID, "asset", in.AssetID)
@@ -349,7 +349,7 @@ func (s *server) assetSave(ctx context.Context, in assetSaveInput) (out SavedAss
 	if err = in.check(); err != nil {
 		return out, err
 	}
-	out, err = change(ctx, s, assetChanged, func(ctx context.Context, requestID string) (SavedAsset, error) {
+	out, err = change(ctx, s, "asset_save", in, onAsset, func(ctx context.Context, requestID string) (SavedAsset, error) {
 		if in.AssetID == "" {
 			return s.api.CreateAsset(ctx, requestID, in.SpaceID, in.AssetFields)
 		}

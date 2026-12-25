@@ -102,7 +102,7 @@ type AddListItemsResponse struct {
 
 // AddListItems POSTs listus/list_items_create with a request ID.
 func (c *Client) AddListItems(ctx context.Context, req AddListItemsRequest) (out AddListItemsResponse, err error) {
-	err = c.do(ctx, http.MethodPost, listusPath("/v0/listus/list_items_create"), req, &out)
+	err = c.change(ctx, listusPath("/v0/listus/list_items_create"), req, &out)
 	return
 }
 
@@ -123,6 +123,6 @@ type MarkListItemsResponse struct {
 
 // MarkListItems POSTs listus/list_items_set_is_done with a request ID.
 func (c *Client) MarkListItems(ctx context.Context, req MarkListItemsRequest) (out MarkListItemsResponse, err error) {
-	err = c.do(ctx, http.MethodPost, listusPath("/v0/listus/list_items_set_is_done"), req, &out)
+	err = c.change(ctx, listusPath("/v0/listus/list_items_set_is_done"), req, &out)
 	return
 }

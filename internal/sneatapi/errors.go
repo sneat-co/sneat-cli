@@ -1,6 +1,16 @@
 package sneatapi
 
-import "fmt"
+import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"net/http"
+
+	"github.com/sneat-co/sneat-go-core/apicore/verify"
+)
+
+// MaxRequestBytes is the largest JSON body that the API accepts.
+const MaxRequestBytes = int(verify.DefaultMaxJSONRequestSize)
 
 // maxAnswerBytes bounds how much of one answer is read. The largest expected
 // answer is a page of 100 assets, which stays far below it.
@@ -18,6 +28,28 @@ type StatusError struct {
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("sneat api %s %s: http %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
+}
+
+// NoSuchCall reports whether the API does not know this call, so that it is
+// older than this client. A handler of the API answers with a JSON error, and
+// the router does not.
+func (e *StatusError) NoSuchCall() bool {
+	if e.StatusCode == http.StatusMethodNotAllowed {
+		return true
+	}
+	var body struct {
+		Error jsontext.Value `json:"error"`
+	}
+	return e.StatusCode == http.StatusNotFound &&
+		(jsonv2.Unmarshal([]byte(e.Body), &body) != nil || body.Error == nil)
+}
+
+// TooLargeError is returned for a change with a body over MaxRequestBytes. The
+// request was not sent.
+type TooLargeError struct{ Bytes int }
+
+func (e *TooLargeError) Error() string {
+	return fmt.Sprintf("the request has %d bytes, and the API accepts %d", e.Bytes, MaxRequestBytes)
 }
 
 // TokenError is returned when there is no usable sign-in. The request was not

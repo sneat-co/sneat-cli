@@ -53,7 +53,7 @@ func mcpEnv(t *testing.T) (env Env, dir string) {
 func withMCPAPI(env *Env) {
 	store, now := env.Store, env.Now
 	env.NewMCPAPI = func(cfg config.Config) mcpserver.API {
-		ts := tokensrc.NewLocked(tokensrc.New(context.Background(), store, nil, now))
+		ts := tokensrc.NewShared(tokensrc.New(context.Background(), store, nil, now))
 		return mcpapi.New(sneatapi.New(cfg.APIBaseURL, ts, &http.Client{}))
 	}
 }
@@ -274,7 +274,7 @@ func TestMCP_TrialJourney(t *testing.T) {
 
 	// The calendar. The appointment keeps its time zone.
 	event := a.ok("event_create", obj{"space_id": "f1", "title": "Dentist", "start": "2027-01-12T15:00", "end": "2027-01-12T15:30", "time_zone": "Europe/Dublin"})
-	if event["event_id"] != "h1" || event["start"] != "2027-01-12T15:00:00Z" || event["link"] != "https://sneat.app/space/family/f1/happening/h1" {
+	if event["event_id"] != "h1" || event["start"] != "2027-01-12T15:00" || event["end"] != "2027-01-12T15:30" || event["time_zone"] != "Europe/Dublin" || event["link"] != "https://sneat.app/space/family/f1/happening/h1" {
 		t.Errorf("created %v", event)
 	}
 	a.ok("event_create", obj{"space_id": "f1", "title": "Swimming", "start": "2027-01-11T16:00", "end": "2027-01-11T17:00", "time_zone": "Europe/Dublin", "repeats_weekly_on": []string{"mo"}})
@@ -305,6 +305,31 @@ func TestMCP_TrialJourney(t *testing.T) {
 		t.Errorf("made %v", made)
 	}
 
+	// The answer to a renewal gets lost. The change has a new revision by then,
+	// but it is recognised and not refused.
+	sneat.do(func() { sneat.loseAnswers = 1 })
+	renew["revision"], renew["date_insured_till"] = a.ok("asset_get", obj{"space_id": "f1", "asset_id": "car"})["revision"], "2029-05-01"
+	if again := a.ok("asset_save", renew); again["already_applied_at"] != appliedAt || again["asset"].(obj)["date_insured_till"] != "2029-05-01" {
+		t.Errorf("renewed %v", again)
+	}
+	// More than the server takes.
+	a.fails("list_items_add", groceries(obj{"items": slices.Repeat([]obj{{"title": strings.Repeat("x", 100)}}, 100)}), "Send fewer items")
+	a.fails("asset_save", obj{"space_id": "f1", "name": "Car", "category": "vehicles", "notes": strings.Repeat("x", 8000)}, "Shorten the text")
+
+	// Every answer gets lost. The same call finds out that the change was made.
+	salt := groceries(obj{"items": []obj{{"title": "salt"}}})
+	sneat.do(func() { sneat.loseAnswers, sneat.changes = 1000, nil })
+	a.fails("list_items_add", salt, "exactly the same input within 10 minutes")
+	sneat.do(func() { sneat.loseAnswers = 0 })
+	if found := a.ok("list_items_add", salt); found["already_applied_at"] != appliedAt {
+		t.Errorf("found %v", found)
+	}
+	sneat.do(func() {
+		if len(slices.Compact(slices.Clone(sneat.changes))) != 1 || len(sneat.items) != 2 {
+			t.Errorf("request IDs %v, items %v", sneat.changes, sneat.items)
+		}
+	})
+
 	// Sneat does not answer.
 	sneat.do(func() { sneat.down = true })
 	a.fails("spaces_list", nil, "safe to call again")
@@ -328,11 +353,28 @@ func TestMCP_TrialJourney(t *testing.T) {
 	if err = json.Unmarshal(data, &usage); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := fmt.Sprint(usage["2027-01-10"]["list_items_add"]), "{2 map[unknown_result:1]}"; got != want {
+	if got, want := fmt.Sprint(usage["2027-01-10"]["list_items_add"]), "{3 map[too_large:1 unknown_result:2]}"; got != want {
 		t.Errorf("counted %s, want %s", got, want)
 	}
 	if got, want := fmt.Sprint(usage["2027-01-10"]["lists_list"]), "{1 map[no_access:1 off:1]}"; got != want {
 		t.Errorf("counted %s, want %s", got, want)
+	}
+}
+
+// The descriptions name the limit of the server.
+func TestMCPServe_SizeLimitInDescriptions(t *testing.T) {
+	env, _ := mcpEnv(t)
+	a := startAssistant(t, env, "http://unused")
+	defer a.stop()
+	tools, err := a.session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := fmt.Sprintf("at most %d KB", sneatapi.MaxRequestBytes/1024)
+	for _, tool := range tools.Tools {
+		if !tool.Annotations.ReadOnlyHint && !strings.Contains(tool.Description, limit) {
+			t.Errorf("%s does not say %q", tool.Name, limit)
+		}
 	}
 }
 

@@ -21,6 +21,11 @@ const (
 	KindNotFound Kind = "not_found"
 	// KindConflict means that the record or the page has changed.
 	KindConflict Kind = "conflict"
+	// KindTooLarge means that a change has more text than Sneat takes. It was
+	// not sent.
+	KindTooLarge Kind = "too_large"
+	// KindNotOffered means that Sneat does not know this call yet.
+	KindNotOffered Kind = "not_offered"
 	// KindRefused is any other refusal.
 	KindRefused Kind = "refused"
 	// KindUnavailable means that there was no answer, or a failure in Sneat.
@@ -36,7 +41,7 @@ const (
 	// KindOff means that the person has not turned the connection on.
 	KindOff Kind = "off"
 	// KindUnknownResult means that a change got no answer until the server or
-	// the assistant gave up.
+	// the assistant gave up. The same call goes on with it.
 	KindUnknownResult Kind = "unknown_result"
 	// KindStopped means that the assistant stopped waiting for a read.
 	KindStopped Kind = "stopped"
@@ -78,7 +83,18 @@ func invalid(format string, args ...any) error {
 	return &failure{KindInvalid, fmt.Sprintf(format, args...) + " Nothing was changed. Correct it and call again."}
 }
 
-// Advice for the failures that mean something else for each tool.
+// advice is what to do about the failures that mean something else for each
+// tool.
+type advice struct{ conflict, tooLarge string }
+
+var (
+	onPage   = advice{conflict: pageChanged}
+	onRecord = advice{conflict: recordChanged}
+	onItems  = advice{recordChanged, "Send fewer items in one call, or shorten their titles."}
+	onEvent  = advice{recordChanged, "Shorten the text."}
+	onAsset  = advice{assetChanged, "Shorten the text, for example the notes."}
+)
+
 const (
 	pageChanged = "The data changed between two pages. Do not use this cursor again. Call again without a cursor to start from the first page."
 
@@ -88,18 +104,22 @@ const (
 )
 
 // refusal is the text for a call that Sneat answered with a refusal.
-func (s *server) refusal(kind Kind, conflict string) string {
+func (s *server) refusal(kind Kind, on advice) string {
 	switch kind {
 	case KindInvalid:
 		return "Sneat did not accept the values. Do not repeat the call unchanged. Check them against the tool's description, or ask the person."
 	case KindSignIn:
-		return "Nobody is signed in to Sneat here, or the sign-in has ended. Do not repeat the call until the person has signed in. " + s.signInHelp
+		return "There is no usable sign-in to Sneat on this computer: nobody is signed in, or the sign-in has ended. Do not repeat the call until the person has signed in. " + s.signInHelp
 	case KindNoAccess:
 		return "There is no such Space, or this person has no access to it. Do not repeat the call. Use a space_id from spaces_list."
 	case KindNotFound:
 		return "There is no such record in this Space. Do not repeat the call. Read the list, the events or the assets again to get the right ID."
 	case KindConflict:
-		return conflict
+		return on.conflict
+	case KindTooLarge:
+		return "The call holds more than the 7 KB that Sneat takes at once. " + on.tooLarge
+	case KindNotOffered:
+		return "Sneat Cloud does not offer this yet, because it is older than this connection. Do not repeat the call. Tell the person that it has to be updated first."
 	case KindRefused:
 		return "Sneat refused the call. Do not repeat it now. Tell the person."
 	case KindBadAnswer:

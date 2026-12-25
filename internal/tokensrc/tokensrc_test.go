@@ -108,18 +108,22 @@ func TestToken_SaveErrorAfterRefresh(t *testing.T) {
 	}
 }
 
-// TestLocked checks that calls at the same time do not reach the source at the
+type tokenFunc func() (*oauth2.Token, error)
+
+func (f tokenFunc) Token() (*oauth2.Token, error) { return f() }
+
+// TestShared checks that calls at the same time do not reach the source at the
 // same time. The race detector finds it if they do.
-func TestLocked(t *testing.T) {
+func TestShared(t *testing.T) {
 	n := 0
-	locked := NewLocked(tokenFunc(func() (*oauth2.Token, error) {
+	shared := NewShared(tokenFunc(func() (*oauth2.Token, error) {
 		n++
 		return &oauth2.Token{AccessToken: "t"}, nil
 	}))
 	var wg sync.WaitGroup
 	for range 10 {
 		wg.Go(func() {
-			if tok, err := locked.Token(); err != nil || tok.AccessToken != "t" {
+			if tok, err := shared.Token(); err != nil || tok.AccessToken != "t" {
 				t.Error(tok, err)
 			}
 		})
@@ -130,6 +134,39 @@ func TestLocked(t *testing.T) {
 	}
 }
 
-type tokenFunc func() (*oauth2.Token, error)
+// hangingRefresher never gets an answer.
+type hangingRefresher struct{ asked chan struct{} }
 
-func (f tokenFunc) Token() (*oauth2.Token, error) { return f() }
+func (r hangingRefresher) Refresh(ctx context.Context, _ string) (sneatauth.Result, error) {
+	r.asked <- struct{}{}
+	<-ctx.Done()
+	return sneatauth.Result{}, ctx.Err()
+}
+
+// While one call waits for the token service, others can still give up, and
+// the first one can as well.
+func TestShared_Cancel(t *testing.T) {
+	hanging := hangingRefresher{make(chan struct{}, 2)}
+	store := &fakeStore{sess: session.Session{RefreshToken: "rft", ExpiresAt: at(-time.Hour)}}
+	shared := NewShared(New(context.Background(), store, hanging, func() time.Time { return now }))
+
+	first, stopFirst := context.WithCancel(t.Context())
+	firstEnded := make(chan error, 1)
+	go func() { _, err := shared.TokenContext(first); firstEnded <- err }()
+	<-hanging.asked
+
+	second, stopSecond := context.WithCancel(t.Context())
+	stopSecond()
+	if _, err := shared.TokenContext(second); !errors.Is(err, context.Canceled) {
+		t.Errorf("the waiting call: %v", err)
+	}
+	stopFirst()
+	err := <-firstEnded
+	if _, ok := errors.AsType[*RefreshError](err); !ok || !errors.Is(err, context.Canceled) || err.Error() != context.Canceled.Error() {
+		t.Errorf("the refreshing call: %#v", err)
+	}
+	// The way is free again.
+	if _, err = shared.TokenContext(second); err == nil {
+		t.Error("no error")
+	}
+}

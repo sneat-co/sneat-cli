@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
@@ -24,6 +25,11 @@ import (
 // AccessToken is the Firebase ID token).
 type TokenSource interface {
 	Token() (*oauth2.Token, error)
+}
+
+// contextTokenSource is a TokenSource that can stop when a context ends.
+type contextTokenSource interface {
+	TokenContext(ctx context.Context) (*oauth2.Token, error)
 }
 
 // Client calls the sneat-go API under a base URL like https://api.sneat.cloud/v0/.
@@ -130,6 +136,49 @@ func (c *Client) Schema(ctx context.Context) (actionspec.Schema, error) {
 	return out, err
 }
 
+// token returns the bearer token, or stops waiting when ctx ends. Refreshing the
+// token needs the network, and reading it can wait for the system's keyring.
+func (c *Client) token(ctx context.Context) (*oauth2.Token, error) {
+	type result struct {
+		token *oauth2.Token
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		var token *oauth2.Token
+		var err error
+		if ts, ok := c.ts.(contextTokenSource); ok {
+			token, err = ts.TokenContext(ctx)
+		} else {
+			token, err = c.ts.Token()
+		}
+		done <- result{token, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("sneat api: no token yet: %w", ctx.Err())
+	case r := <-done:
+		if r.err != nil {
+			return nil, &TokenError{Err: r.err}
+		}
+		return r.token, nil
+	}
+}
+
+// change POSTs a request that carries a request ID. The API refuses a body that
+// is too large with a plain 400, so its size is checked here, where the caller
+// can still say what to do about it.
+func (c *Client) change(ctx context.Context, path string, req, out any) error {
+	body, err := jsonv2.Marshal(req, jsonv1.DefaultOptionsV1())
+	if err != nil {
+		return err
+	}
+	if len(body) > MaxRequestBytes {
+		return &TooLargeError{Bytes: len(body)}
+	}
+	return c.do(ctx, http.MethodPost, path, jsontext.Value(body), out)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	var r io.Reader
 	if body != nil {
@@ -145,9 +194,9 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.ts != nil {
-		tok, err := c.ts.Token()
+		tok, err := c.token(ctx)
 		if err != nil {
-			return &TokenError{Err: err}
+			return err
 		}
 		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 	}
