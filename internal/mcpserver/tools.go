@@ -16,7 +16,7 @@ const maxItems = 100
 
 // forChanges is in the description of every tool that changes something. An
 // assistant that gave up waiting has no result to read this from.
-const forChanges = " One call takes at most 7 KB of text. If a call times out, call again with exactly the same input: the change is not made twice."
+const forChanges = " One call takes at most 7 KB of text. If a call ends without any answer, the change may have been made: read the data first, and repeat the call only if the change is not there."
 
 const whichSpace = " If the person has several Spaces and did not say which one, ask."
 

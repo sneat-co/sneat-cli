@@ -95,6 +95,9 @@ that the result is unknown, and that it may make the same call again. For 10 min
 the same ID, so that Sneat recognises a change that it has already made and does not make it twice. The
 program remembers this in memory only, so it is forgotten when the assistant restarts the program.
 
+If the assistant stops waiting before it gets any answer, the change may have been made. It is told to look
+at the list, the calendar or the asset first, and to repeat the call only if the change is not there.
+
 **What is counted.** A file on your computer, `mcp-usage.json`, counts for each day and each tool how many
 calls succeeded and how many failed, by the kind of failure. It has no names, titles, IDs or other text.
 It is never sent anywhere. `sneat mcp status` shows where it is.

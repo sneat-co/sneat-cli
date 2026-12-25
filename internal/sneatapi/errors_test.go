@@ -92,7 +92,7 @@ func TestDo_TokenTakesTooLong(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := New("https://api.example.com", stuck, http.DefaultClient).MySpaces(ctx)
-	if _, ok := errors.AsType[*TokenError](err); ok || !errors.Is(err, context.Canceled) {
+	if _, ok := errors.AsType[*TokenError](err); !ok || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 }

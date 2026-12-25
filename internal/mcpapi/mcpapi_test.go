@@ -1,6 +1,7 @@
 package mcpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -121,6 +122,8 @@ func TestFailureKinds_SignIn(t *testing.T) {
 		"outage":            {renewal(&sneatauth.StatusError{StatusCode: 503}), mcpserver.KindUnavailable},
 		"too many requests": {renewal(&sneatauth.StatusError{StatusCode: 429, Message: "RESOURCE_EXHAUSTED"}), mcpserver.KindUnavailable},
 		"answer cut off":    {renewal(errors.New("unexpected end of JSON input")), mcpserver.KindUnavailable},
+		"no token in time":  {context.DeadlineExceeded, mcpserver.KindUnavailable},
+		"call stopped":      {renewal(context.Canceled), mcpserver.KindUnavailable},
 		"no connection":     {renewal(&url.Error{Op: "Post", URL: "x", Err: io.EOF}), mcpserver.KindUnavailable},
 	} {
 		_, err := New(sneatapi.New("http://unused", token{tt.err}, nil)).Spaces(t.Context())
@@ -131,6 +134,21 @@ func TestFailureKinds_SignIn(t *testing.T) {
 	api, _ := answering(t, 401, "")
 	if _, err := api.Spaces(t.Context()); kind(t, err) != mcpserver.KindSignIn {
 		t.Error(err)
+	}
+}
+
+// Only without a token is it certain that no request was sent.
+func TestFailure_NotSent(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	for _, tt := range []struct {
+		token error
+		want  bool
+	}{{&tokensrc.RefreshError{Err: io.EOF}, true}, {nil, false}} {
+		_, err := New(sneatapi.New(srv.URL, token{tt.token}, nil)).Lists(t.Context(), "f1")
+		if e, ok := errors.AsType[*mcpserver.APIError](err); !ok || e.Kind != mcpserver.KindUnavailable || e.NotSent != tt.want {
+			t.Errorf("%v: %#v", tt.token, err)
+		}
 	}
 }
 

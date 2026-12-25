@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"time"
 	"uuid"
 )
@@ -80,8 +81,10 @@ type openChange struct {
 	// open is the number of calls that ended without telling the outcome. The
 	// assistant may make each of them again.
 	open int
-	// unanswered is set once a try got no answer. From then on Sneat may have
-	// made the change.
+	// sent is set once a request may have reached Sneat.
+	sent bool
+	// unanswered is set once such a request got no answer. From then on Sneat
+	// may have made the change.
 	unanswered bool
 	// until is when the outcome does not matter any more.
 	until time.Time
@@ -127,11 +130,25 @@ func (s *server) endChange(key changeKey, c *openChange, told bool) {
 	}
 }
 
-// noteUnanswered records that Sneat may have made the change.
-func (s *server) noteUnanswered(c *openChange) {
+// noteTry records what the outcome of a try says about the change.
+func (s *server) noteTry(c *openChange, err error) {
+	if e, ok := errors.AsType[*APIError](err); ok && e.NotSent {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c.unanswered = true
+	c.sent = true
+	if err != nil && kindOf(err) == KindUnavailable {
+		c.unanswered = true
+	}
+}
+
+// neverSent reports whether it is certain that no call for this change reached
+// Sneat. Another call that is being answered now could do so.
+func (s *server) neverSent(c *openChange) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !c.sent && c.calls == 1
 }
 
 func (s *server) mayBeMade(c *openChange) bool {
@@ -151,9 +168,7 @@ func change[In, Out any](
 	key, c := s.beginChange(tool, input)
 	result, err := repeat(ctx, s, func(ctx context.Context) (Out, error) {
 		result, err := call(ctx, c.requestID)
-		if err != nil && kindOf(err) == KindUnavailable {
-			s.noteUnanswered(c)
-		}
+		s.noteTry(c, err)
 		return result, err
 	})
 	if err == nil {
@@ -163,6 +178,10 @@ func change[In, Out any](
 	}
 	var none Out
 	if f, ok := err.(*failure); ok {
+		if s.neverSent(c) {
+			s.endChange(key, c, true)
+			return none, &failure{KindUnavailable, "The sign-in could not be renewed in time, so nothing was sent to Sneat. Nothing was changed. It is safe to call again in a moment."}
+		}
 		s.endChange(key, c, false)
 		return none, f
 	}

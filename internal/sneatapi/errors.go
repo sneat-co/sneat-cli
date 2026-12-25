@@ -52,8 +52,8 @@ func (e *TooLargeError) Error() string {
 	return fmt.Sprintf("the request has %d bytes, and the API accepts %d", e.Bytes, MaxRequestBytes)
 }
 
-// TokenError is returned when there is no usable sign-in. The request was not
-// sent.
+// TokenError is returned when there is no usable sign-in, or none in time. The
+// request was not sent.
 type TokenError struct{ Err error }
 
 func (e *TokenError) Error() string { return e.Err.Error() }

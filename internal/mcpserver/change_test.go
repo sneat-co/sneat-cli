@@ -243,6 +243,70 @@ func TestSimultaneousCalls(t *testing.T) {
 	}
 }
 
+// notSent is a failure to renew the sign-in: there was no request.
+func notSent(int) error { return &APIError{Kind: KindUnavailable, NotSent: true, Err: errSecret} }
+
+func TestNeverSent(t *testing.T) {
+	api := newFakeAPI()
+	api.fail = notSent
+	session, counts := connect(t, Options{API: api, Clock: &fakeClock{}})
+	text, isError := addMilk(t, session)
+	if !isError || !strings.Contains(text, "Nothing was changed. It is safe to call again") || strings.Contains(text, "not known") {
+		t.Error(text)
+	}
+	if len(api.requestIDs) < 3 || (*counts)[0].failed != KindUnavailable {
+		t.Errorf("%d tries, counted %v", len(api.requestIDs), *counts)
+	}
+}
+
+// One request that may have reached Sneat is enough: it does not matter whether
+// this call sent it or an earlier one, or that the last tries were not sent.
+func TestNeverSent_NotCertain(t *testing.T) {
+	t.Run("this call", func(t *testing.T) {
+		api := newFakeAPI()
+		api.fail = func(try int) error {
+			if try == 2 {
+				return fails(KindUnavailable)(try)
+			}
+			return notSent(try)
+		}
+		session, _ := connect(t, Options{API: api, Clock: &fakeClock{}})
+		if text, _ := addMilk(t, session); !strings.Contains(text, "not known") {
+			t.Error(text)
+		}
+	})
+	t.Run("an earlier call", func(t *testing.T) {
+		api, _, session, first := unknownThen(t)
+		api.fail = notSent
+		if text, _ := addMilk(t, session); !strings.Contains(text, "not known") {
+			t.Error(text)
+		}
+		api.fail, api.requestIDs = nil, nil
+		if addMilk(t, session); api.requestIDs[0] != first {
+			t.Error("the ID of the earlier call is forgotten")
+		}
+	})
+	t.Run("a simultaneous call", func(t *testing.T) {
+		s := testServer(nil, &fakeClock{})
+		arrived, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(ended)
+			_, _ = change(context.Background(), s, "x", milk, onItems, func(context.Context, string) (int, error) {
+				close(arrived)
+				<-release
+				return 0, nil
+			})
+		}()
+		<-arrived
+		_, err := change(t.Context(), s, "x", milk, onItems, func(context.Context, string) (int, error) { return 0, notSent(0) })
+		close(release)
+		<-ended
+		if err == nil || !strings.Contains(err.Error(), "not known") {
+			t.Error(err)
+		}
+	})
+}
+
 func TestBeginChange_NoJSON(t *testing.T) {
 	defer func() {
 		if recover() == nil {

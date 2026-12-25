@@ -35,11 +35,16 @@ func failure(err error) error {
 	if err == nil {
 		return nil
 	}
-	return &mcpserver.APIError{Kind: kindOf(err), Err: err}
+	// Without a token there is no request.
+	_, notSent := errors.AsType[*sneatapi.TokenError](err)
+	return &mcpserver.APIError{Kind: kindOf(err), NotSent: notSent, Err: err}
 }
 
 func kindOf(err error) mcpserver.Kind {
 	if e, ok := errors.AsType[*sneatapi.TokenError](err); ok {
+		if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
+			return mcpserver.KindUnavailable
+		}
 		if _, ok := errors.AsType[*tokensrc.RefreshError](e); ok {
 			// Only a refusal says that the sign-in is no good. After an outage
 			// or a limit at the token service it can still be used.

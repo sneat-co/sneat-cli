@@ -156,7 +156,7 @@ func (c *Client) token(ctx context.Context) (*oauth2.Token, error) {
 	}()
 	select {
 	case <-ctx.Done():
-		return nil, fmt.Errorf("sneat api: no token yet: %w", ctx.Err())
+		return nil, &TokenError{Err: fmt.Errorf("sneat api: no token yet: %w", ctx.Err())}
 	case r := <-done:
 		if r.err != nil {
 			return nil, &TokenError{Err: r.err}

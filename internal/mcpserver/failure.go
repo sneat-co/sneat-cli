@@ -52,6 +52,8 @@ const (
 // APIError is how an API reports a failure.
 type APIError struct {
 	Kind Kind
+	// NotSent is set if it is certain that no request reached Sneat.
+	NotSent bool
 	// Err is the reason. It can hold content of the user's records, so the
 	// server never shows it.
 	Err error
