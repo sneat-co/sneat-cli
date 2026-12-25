@@ -9,14 +9,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/sneat-co/sneat-bots/extensions/anybot/convo/convodev"
-	"github.com/sneat-co/sneat-bots/extensions/anybot/convo/convosetup"
-	togdactions "github.com/sneat-co/sneat-bots/extensions/togethered/convoactions"
-	"github.com/sneat-co/sneat-bots/platform/convo/convomodel"
-	"github.com/sneat-co/sneat-bots/platform/convo/convoruntime"
-	"github.com/sneat-co/sneat-bots/platform/convo/convospec"
+	"github.com/sneat-co/sneat-cli/internal/convosetup"
+	"github.com/sneat-co/sneat-go-core/convo/convomodel"
+	"github.com/sneat-co/sneat-go-core/convo/convoruntime"
+	"github.com/sneat-co/sneat-go-core/convospec"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/togethered/backend/actions4togd"
 	"github.com/spf13/cobra"
 )
 
@@ -38,17 +37,15 @@ func Convo(_ Env) *cobra.Command {
 
 // newConvoRuntime constructs the runtime used by all convo subcommands.
 //
-// Composition comes from convosetup, the host's single registration point, so
-// the CLI shows exactly what a bot shows — including extensions added later.
-// The previous hand-rolled catalog list silently went stale: it predated both
-// Trackus and the registry, so `sneat convo actions` had been omitting a whole
-// extension.
+// Composition comes from convosetup, the CLI's single registration point over the
+// extensions with a public backend: an extension appears here only once it is
+// added to convosetup.
 //
 // NewMockRuntime also seeds the deterministic interpreter with the rules each
 // extension declares. That is load-bearing now that catalogs own their own
 // grammar — a plain llmmock client understands nothing at all.
 func newConvoRuntime() (*convoruntime.Runtime, error) {
-	return convosetup.NewMockRuntime(convoServices(), togdStubCatalog())
+	return convosetup.NewMockRuntime(convoCalendarService(), togdStubCatalog())
 }
 
 // convoRuntimeAPI is the subset of *convoruntime.Runtime the convo
@@ -75,7 +72,7 @@ var convoRuntimeFactory = func() (convoRuntimeAPI, error) {
 // newConvoRegistry composes the same catalogs without an LLM, for the
 // introspection commands that only read what is registered.
 func newConvoRegistry() (*convoruntime.Registry, error) {
-	return convosetup.NewCatalogRegistry(convoServices(), togdStubCatalog())
+	return convosetup.NewCatalogRegistry(convoCalendarService(), togdStubCatalog())
 }
 
 // convoRegistryFactory builds the registry `convo catalogs`/`convo route`
@@ -97,8 +94,8 @@ func togdStubCatalog() convoruntime.Catalog {
 			}, nil
 		}
 	}
-	actions := make([]convoruntime.BoundAction, len(togdactions.AllDefs))
-	for i, def := range togdactions.AllDefs {
+	actions := make([]convoruntime.BoundAction, len(actions4togd.AllDefs))
+	for i, def := range actions4togd.AllDefs {
 		actions[i] = convoruntime.BoundAction{Def: def, Execute: stub(def.ID)}
 	}
 	catalog := convoruntime.Catalog{
@@ -109,7 +106,7 @@ func togdStubCatalog() convoruntime.Catalog {
 	// The deterministic interpreter no longer carries any extension's grammar —
 	// each catalog brings its own. Without attaching ToGethered's declared rules
 	// the stub would list its actions but understand nothing said to it.
-	return catalog.MustWithRules(togdactions.Rules, togdactions.RuleFuncs)
+	return catalog.MustWithRules(actions4togd.Rules, actions4togd.RuleFuncs)
 }
 
 // setupSandbox wires the sandbox DB (in-memory by default, OpenVaultDB when
@@ -140,12 +137,12 @@ func setupSandbox(spaceID coretypes.SpaceID, userID string) (context.Context, er
 }
 
 // sandboxSetupFn wires the sandbox DB into a context. A package-level var
-// (rather than calling convodev.SetupSandboxWithDB directly) so tests can
+// (rather than calling convosetup.SetupSandboxWithDB directly) so tests can
 // exercise setupSandbox's own error-propagation branch without needing a
-// real seeding failure from convodev (e.g. an invalid sandbox space that
+// real seeding failure from it (e.g. an invalid sandbox space that
 // would panic deeper in dbo4spaceus.NewSpaceKey rather than error).
 // Production default is today's real call.
-var sandboxSetupFn = convodev.SetupSandboxWithDB
+var sandboxSetupFn = convosetup.SetupSandboxWithDB
 
 // convoActionsCmd returns the `sneat convo actions` subcommand.
 func convoActionsCmd() *cobra.Command {

@@ -15,15 +15,18 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.13
 	github.com/dal-go/dalgo2openvaultdb v0.4.27
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
-	github.com/sneat-co/calendarius/backend v0.26.13
-	github.com/sneat-co/contactus/backend v0.14.27
-	github.com/sneat-co/listus/backend v0.1.18
+	github.com/sneat-co/calendarius/backend v0.26.15-0.20261225110847-aadd965a2997
+	github.com/sneat-co/contactus/backend v0.14.29-0.20261225111058-4994f0bbeef9
+	github.com/sneat-co/listus/backend v0.1.19-0.20261225110922-75a8664def20
 	github.com/sneat-co/sneat-ai-backend v0.11.72
-	github.com/sneat-co/sneat-bots v0.30.31
 	github.com/sneat-co/sneat-core-modules v0.142.29
+	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
-	github.com/sneat-co/sneat-go-core v0.91.14
+	github.com/sneat-co/sneat-go-core v0.92.0
+	github.com/sneat-co/sneat-go-core/convo v0.0.0-20261225105400-0d8eb8a4fdd9
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
+	github.com/sneat-co/togethered/backend v0.19.0
+	github.com/sneat-co/trackus/backend v0.1.10-0.20261225110401-028af3dbf19d
 	github.com/spf13/cobra v1.10.2
 	github.com/strongo/aichat v0.15.15
 	github.com/strongo/buildinfo v0.3.16
@@ -49,13 +52,10 @@ require (
 	github.com/RoaringBitmap/roaring/v2 v2.36.0 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
-	github.com/anthropics/anthropic-sdk-go v1.61.0 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
-	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/bits-and-blooms/bitset v1.29.0 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.2 // indirect
-	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/catppuccin/go v0.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
@@ -83,7 +83,6 @@ require (
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
@@ -95,20 +94,14 @@ require (
 	github.com/muesli/mango-pflag v0.2.0 // indirect
 	github.com/muesli/roff v0.1.0 // indirect
 	github.com/openvaultdb/openvaultdb-go v0.26.5 // indirect
-	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/sahilm/fuzzy v0.1.3 // indirect
-	github.com/sneat-co/assetus/backend v0.11.2 // indirect
-	github.com/sneat-co/commitius/backend v0.9.6 // indirect
-	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0 // indirect
-	github.com/sneat-co/sneat-ext-contracts/listus v0.0.11 // indirect
+	github.com/sneat-co/sneat-ext-contracts/listus v0.0.13 // indirect
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2 // indirect
-	github.com/sneat-co/sneat-ext-contracts/trackus v0.1.3 // indirect
+	github.com/sneat-co/sneat-ext-contracts/trackus v0.2.0 // indirect
 	github.com/sneat-co/sneat-translations v0.11.6 // indirect
-	github.com/sneat-co/trackus/backend v0.1.8 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/strongo/analytics v0.2.17 // indirect
 	github.com/strongo/decimal v0.2.0 // indirect
 	github.com/strongo/delaying v0.3.1 // indirect
@@ -117,10 +110,6 @@ require (
 	github.com/strongo/random v0.0.3 // indirect
 	github.com/strongo/slice v0.3.18 // indirect
 	github.com/strongo/validation v0.0.21 // indirect
-	github.com/tidwall/gjson v1.19.0 // indirect
-	github.com/tidwall/match v1.2.0 // indirect
-	github.com/tidwall/pretty v1.2.1 // indirect
-	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/xo/terminfo v1.3.1 // indirect
 	github.com/yuin/goldmark v1.7.8 // indirect
 	github.com/yuin/goldmark-emoji v1.0.5 // indirect

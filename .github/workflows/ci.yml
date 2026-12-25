@@ -20,9 +20,9 @@ jobs:
     permissions:
       contents: write
     secrets:
-      # Org token with read access to private sneat-co repos — required for
-      # GOPRIVATE module fetches (same pattern as sneat-go ci.yml).
-      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+      # The shared workflow requires a GH_TOKEN. Every dependency is public (see
+      # public_dependencies below), so the job's own token is enough.
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     #      COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
     with:
       # Version bump + release happen in release.yml (continuous delivery on
@@ -33,7 +33,6 @@ jobs:
       # computed the same proposed version, found it already tagged, and
       # published nothing — a green run with no release.
       disable-version-bumping: true
-      GOPRIVATE: github.com/sneat-co
       code_coverage: true
       min_test_coverage_percent: 100
 
@@ -59,14 +58,29 @@ jobs:
           # Must be >= this repo's go.mod `go` directive.
           go-version: '1.27.5'
           cache: true
-      # This module tree reaches private repositories, which `go mod tidy`
-      # must be able to fetch or it fails resolving them.
-      - name: Configure private Go modules
-        run: git config --global url."https://x-access-token:${{ secrets.SNEAT_CI_READWRITE_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - name: go mod tidy -diff
         run: go mod tidy -diff
-        env:
-          GOPRIVATE: github.com/sneat-co
+
+  # sneat-cli is public: anyone must be able to build it, and nothing private may
+  # reach its module graph. The jobs here fetch modules without credentials, so a
+  # private dependency already fails them; this one names the culprit.
+  public_dependencies:
+    name: No private modules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache: true
+      - name: Reject private sneat-co modules
+        run: |
+          set -euo pipefail
+          modules="$(go list -m all)"
+          if printf '%s\n' "$modules" | grep -E '^github\.com/sneat-co/(sneat-bots|sneat-go|commitius)(/| |$)'; then
+            echo "sneat-cli must not depend on the private modules listed above." >&2
+            exit 1
+          fi
 
   # Founder 2026-09-25: sneat-cli keeps 100% statement coverage. The
   # strongo_workflow gate above compares the rounded 1-decimal "total:" line
@@ -83,11 +97,7 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: true
-      - name: Configure private Go modules
-        run: git config --global url."https://x-access-token:${{ secrets.SNEAT_CI_READWRITE_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - name: Fail on any statement with zero coverage
-        env:
-          GOPRIVATE: github.com/sneat-co
         run: |
           go test -count=1 -coverprofile=cover.out ./...
           awk 'NR>1 && $NF==0 {print; bad=1} END{exit bad}' cover.out

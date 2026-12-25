@@ -56,12 +56,8 @@ jobs:
       # the workflow's `name:`, not its filename.
       require_workflow_success: 'Go CI'
       go_version: '1.27.0'
-      # sneat-cli imports several private sneat-co Go modules (sneat-bots,
-      # sneat-core-modules, calendarius/backend, contactus/backend, ...).
-      # GoReleaser's `go mod tidy` before-hook needs GOPRIVATE + GH_TOKEN to
-      # fetch them — same requirement as .github/workflows/ci.yml, mirrored
-      # here so the release build doesn't fail on the first private import.
-      GOPRIVATE: github.com/sneat-co
+      # No GOPRIVATE and no GH_TOKEN: every dependency is public, and ci.yml
+      # fails if a private one appears.
       # Pre-1.0: cap an accidental major (feat!:) to a minor bump. Cut
       # v1.0.0 only by pushing that tag explicitly.
       allow_major_version_bump: false
@@ -72,9 +68,6 @@ jobs:
       # is free of malware").
       require_notarized_macos: true
     secrets:
-      # Private-module fetch token for GOPRIVATE above (same PAT ci.yml uses
-      # as GH_TOKEN).
-      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
       # Cross-repo PAT for the Homebrew tap (sneat-co/homebrew-tap) — the
       # default GITHUB_TOKEN can't push to a different repo.
       GORELEASER_GITHUB_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}

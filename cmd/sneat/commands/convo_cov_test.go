@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/sneat-co/sneat-bots/platform/convo/convomodel"
-	"github.com/sneat-co/sneat-bots/platform/convo/convospec"
+	"github.com/sneat-co/sneat-go-core/convo/convomodel"
+	"github.com/sneat-co/sneat-go-core/convospec"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/spf13/cobra"
 )

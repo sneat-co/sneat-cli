@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sneat-co/sneat-bots/platform/convo/convoruntime"
 	"github.com/sneat-co/sneat-cli/internal/sneatauth"
+	"github.com/sneat-co/sneat-go-core/convo/convoruntime"
 	"github.com/spf13/cobra"
 )
 

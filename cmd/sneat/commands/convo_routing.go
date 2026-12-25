@@ -5,7 +5,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/sneat-co/sneat-bots/platform/convo/convoruntime"
+	"github.com/sneat-co/sneat-go-core/convo/convoruntime"
 	"github.com/sneat-co/sneat-go-core/convospec"
 	"github.com/spf13/cobra"
 )
