@@ -6,16 +6,17 @@ import (
 	"sync"
 
 	"github.com/sneat-co/calendarius/backend/convoservice4calendarius"
+	"github.com/sneat-co/contactus/backend/actions4contactus"
 	"github.com/sneat-co/contactus/backend/botservice4contactus"
-	"github.com/sneat-co/sneat-bots/extensions/anybot/convo/convobindings"
-	"github.com/sneat-co/sneat-bots/extensions/anybot/convo/convosetup"
-	"github.com/sneat-co/sneat-bots/extensions/contactus/convoactions"
+	"github.com/sneat-co/sneat-cli/internal/convosetup"
+	"github.com/sneat-co/sneat-ext-contracts/calendarius/convo4calendarius"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
-// convoServices supplies the services the conversational catalogs call,
-// mirroring what the bots host binds in production.
+// convoCalendarService binds the services the conversational catalogs call,
+// mirroring what the bots host binds in production, and returns the one that is
+// passed explicitly.
 //
 // The catalogs are controller code: they hold no persistence and reach their
 // extension only through an injected service, so an unbound one fails the turn
@@ -23,29 +24,26 @@ import (
 // misbehaving quietly. Binding them here is what makes `sneat convo say`
 // exercise the same code path a bot does.
 //
-// Calendarius takes its service through this struct rather than a global, and
+// Calendarius takes its service as an argument rather than through a global, and
 // contacts are injected INTO it because Calendarius may depend on the Contactus
 // contract but not on its implementation — binding the two is the host's job,
 // which is what this composition is.
-func convoServices() convosetup.Services {
+func convoCalendarService() convo4calendarius.Service {
 	configureConvoServices()
-	return convosetup.Services{
-		Calendarius: convoservice4calendarius.New(botservice4contactus.New()),
-	}
+	return convoservice4calendarius.New(botservice4contactus.New())
 }
 
 // configureConvoServices binds the ports that are package-level globals
-// upstream and so cannot be passed through convosetup.Services. Idempotent,
+// upstream and so cannot be passed to convosetup. Idempotent,
 // because every entry point binds defensively.
 //
 // Trackus records a measurement against a CONTACT, not a user, so its seam must
 // be bound or `sneat convo say "20 push-ups"` fails with "trackus contact
-// resolver is not configured". The binding itself lives in sneat-bots so the
-// CLI, the bots host and the tests all use one implementation.
+// resolver is not configured".
 func configureConvoServices() {
 	convoServicesOnce.Do(func() {
 		actions4contactus.ConfigureService(botservice4contactus.New())
-		convobindings.ConfigureContactResolver()
+		convosetup.ConfigureContactResolver()
 	})
 }
 
