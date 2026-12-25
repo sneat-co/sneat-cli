@@ -10,11 +10,17 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"charm.land/bubbles/v2/cursor"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -64,7 +70,7 @@ func TestPathFor(t *testing.T) {
 func pressKey(m tea.Model, key tea.KeyPressMsg) tea.Model {
 	var cmd tea.Cmd
 	m, cmd = m.Update(key)
-	return drain(m, cmd, 10)
+	return drain(m, cmd)
 }
 
 type fakeSpaces struct{}
@@ -110,8 +116,7 @@ func testHandler(t *testing.T) (*handler, *chatshell.Model) {
 
 // typeAndEnter feeds text as individual printable-key presses followed by
 // Enter, the same sequence a real terminal would produce, then drains every
-// resulting tea.Cmd (a stream's re-arm command, a spinner tick, ...) up to
-// maxSteps so async work (Submit's tea.Cmd closure, which runs the pipeline
+// resulting tea.Cmd (a stream's re-arm command, ...) so async work (Submit's tea.Cmd closure, which runs the pipeline
 // synchronously here since there is no real terminal driving it) settles
 // before the test inspects the model.
 func typeAndEnter(t *testing.T, m tea.Model, text string) tea.Model {
@@ -122,30 +127,44 @@ func typeAndEnter(t *testing.T, m tea.Model, text string) tea.Model {
 	for _, r := range text {
 		var cmd tea.Cmd
 		m, cmd = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
-		m = drain(m, cmd, 3)
+		m = drain(m, cmd)
 	}
 	var cmd tea.Cmd
 	m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	return drain(m, cmd, 40)
+	return drain(m, cmd)
 }
 
-// slowCmdBudget bounds how long drain waits for any single tea.Cmd before
-// giving up on it (m13: chatapp tests must not carry real sleeps). Bubble
-// Tea's own textarea cursor blink and chatshell's busy spinner are real
-// wall-clock timers (cursor.Model.Blink() blocks on a context timeout,
-// spinner.Tick fires on its FPS interval) that re-arm themselves
-// indefinitely while focused/busy; run for real, an unbounded drain of them
-// dominates every keystroke's test time. Dropping a cmd that does not
-// resolve within the budget is safe here: this harness never asserts on
-// cursor-blink or spinner-tick state, only on the transcript/session
-// content those keys produced synchronously.
-const slowCmdBudget = 5 * time.Millisecond
+// isTimer reports whether cmd only waits for time to pass: the blink of the
+// cursor, a frame of the spinner, or chatshell's delayed repaint. They change
+// nothing that these tests look at, and the first two start again for ever.
+//
+// A tea.Cmd is a bare func, so what it is can only be told from where its code
+// was written. The file stays the same when the compiler inlines the function
+// around it. TestIsTimer fails if an update of Bubble Tea moves the code.
+func isTimer(cmd tea.Cmd) bool {
+	code := runtime.FuncForPC(reflect.ValueOf(cmd).Pointer())
+	file, _ := code.FileLine(code.Entry())
+	switch {
+	case strings.HasSuffix(file, "/cursor/cursor.go"):
+		return blinkCode.MatchString(code.Name())
+	case strings.HasSuffix(file, "/commands.go") && strings.Contains(file, "/bubbletea/"):
+		return tickCode.MatchString(code.Name())
+	}
+	return false
+}
 
-// runCmd runs cmd with slowCmdBudget, returning nil (and abandoning cmd's
-// goroutine -- harmless, it sends to a buffered channel of size 1) if it has
-// not produced a Msg within the budget.
+var (
+	blinkCode = regexp.MustCompile(`\bBlink\.func\d+$`)
+	tickCode  = regexp.MustCompile(`\b(Tick|Every)\.func\d+$`)
+)
+
+// stuckAfter only has to be longer than any command takes on a busy machine.
+const stuckAfter = 30 * time.Second
+
+// runCmd runs cmd and waits for its message, however long that takes. A timer
+// is not run, and gives nil.
 func runCmd(cmd tea.Cmd) tea.Msg {
-	if cmd == nil {
+	if cmd == nil || isTimer(cmd) {
 		return nil
 	}
 	ch := make(chan tea.Msg, 1)
@@ -153,8 +172,8 @@ func runCmd(cmd tea.Cmd) tea.Msg {
 	select {
 	case msg := <-ch:
 		return msg
-	case <-time.After(slowCmdBudget):
-		return nil
+	case <-time.After(stuckAfter):
+		panic("no message from " + runtime.FuncForPC(reflect.ValueOf(cmd).Pointer()).Name())
 	}
 }
 
@@ -163,15 +182,12 @@ func runCmd(cmd tea.Cmd) tea.Msg {
 // resulting Msg back into Update -- expanding a tea.BatchMsg into its
 // constituent commands rather than treating it as an ordinary Msg, since
 // chatshell's StartStream returns exactly one (the stream plus the
-// spinner). Bounded by maxSteps so an indefinitely-recurring command (the
-// spinner's own Tick, re-armed on every busy tick) cannot hang a test.
-func drain(m tea.Model, cmd tea.Cmd, maxSteps int) tea.Model {
+// spinner). It ends when no command is left: only timers start again for
+// ever, and runCmd does not run those.
+func drain(m tea.Model, cmd tea.Cmd) tea.Model {
 	queue := []tea.Cmd{cmd}
-	for steps := 0; steps < maxSteps && len(queue) > 0; steps++ {
+	for len(queue) > 0 {
 		cmd, queue = queue[0], queue[1:]
-		if cmd == nil {
-			continue
-		}
 		msg := runCmd(cmd)
 		if msg == nil {
 			continue
@@ -182,11 +198,41 @@ func drain(m tea.Model, cmd tea.Cmd, maxSteps int) tea.Model {
 		}
 		var next tea.Cmd
 		m, next = m.Update(msg)
-		if next != nil {
-			queue = append(queue, next)
-		}
+		queue = append(queue, next)
 	}
 	return m
+}
+
+func TestIsTimer(t *testing.T) {
+	c := cursor.New()
+	_, frame := spinner.New().Update(spinner.TickMsg{})
+	answer := func() tea.Msg { return "answer" }
+	for name, tt := range map[string]struct {
+		cmd  tea.Cmd
+		want bool
+	}{
+		"cursor blink":    {c.Focus(), true},
+		"spinner frame":   {frame, true},
+		"tea.Tick":        {tea.Tick(time.Hour, func(time.Time) tea.Msg { return nil }), true},
+		"tea.Every":       {tea.Every(time.Hour, func(time.Time) tea.Msg { return nil }), true},
+		"first blink":     {cursor.Blink, false},
+		"first frame":     {spinner.New().Tick, false},
+		"an answer":       {answer, false},
+		"several of them": {tea.Batch(answer, answer), false},
+	} {
+		if got := isTimer(tt.cmd); got != tt.want {
+			t.Errorf("%s: isTimer = %v, want %v", name, got, tt.want)
+		}
+	}
+}
+
+// An answer that takes long is still an answer.
+func TestRunCmd_WaitsForAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		if got := runCmd(func() tea.Msg { time.Sleep(stuckAfter - time.Second); return "answer" }); got != "answer" {
+			t.Errorf("got %v", got)
+		}
+	})
 }
 
 // TestChatshell_ShowCalendarToday_NoMainLLM is the scenario-2 headless smoke
@@ -283,11 +329,7 @@ func TestChatshell_UnknownText_AttemptsMainLLM(t *testing.T) {
 // splitter records no action), which combined with
 // internal/aichat/pipeline's TestStream_BYOKOpenAICompatible_ThroughPipeline
 // (the same provider's actual streamed text/usage) covers the free-form
-// explain path end to end without paying for a second full real-time UI
-// event-loop drain: chatshell's own busy spinner re-arms on a REAL 100ms
-// FPS timer while a stream is in flight, and draining that for real (rather
-// than the 50ms-budgeted drop the other tests rely on) would put this one
-// test alone over m13's <5s-for-the-package target.
+// explain path end to end.
 func TestChatshell_ExplainFreeForm_StreamsThroughLLM(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -301,12 +343,12 @@ func TestChatshell_ExplainFreeForm_StreamsThroughLLM(t *testing.T) {
 	h.pipeline.LLM = openaicompat.New(openaicompat.Config{BaseURL: srv.URL, APIKey: "sk-test", Model: "gpt-5"})
 
 	m, cmd := model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m = drain(m, cmd, 6)
+	m = drain(m, cmd)
 	for _, r := range "explain this app" {
 		m, _ = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
 	}
 	m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	_ = drain(m, cmd, 6) // enough for Submit's work + StartStream's own kickoff, not a full real-time spinner drain; result unused, only h.* below is checked
+	_ = drain(m, cmd) // the result is not used, only h.* below is checked
 
 	if h.splitters == nil {
 		t.Fatal("expected startLLMStream to have registered a splitter for the in-flight stream")
@@ -660,14 +702,9 @@ func (s *slowExecutor) Execute(ctx context.Context, spaceID string, action sessi
 //
 // This drives OnStreamEvent/the returned cmd directly (simulating
 // startLLMStream's own per-stream bookkeeping by hand) rather than through
-// the full real-SSE/chatshell.StartStream/drain plumbing: drain's own
-// runCmd has a fixed 5ms per-command budget (see its doc comment) that
-// exists to keep m13's real-timer noise (spinner ticks, cursor blink) from
-// dominating test time, and is fundamentally incompatible with a command
-// this test DELIBERATELY blocks open for much longer than 5ms -- driving it
-// through drain would make whether the message is ever delivered a race
-// against drain's own queue-processing speed, not a reliable test of
-// applyStateDelta.
+// the full real-SSE/chatshell.StartStream/drain plumbing: drain waits for each
+// command before it goes on, and this test needs to do something while one is
+// still running.
 func TestS1_ActionRunsOnSnapshot_SidebarPinDuringItSurvives(t *testing.T) {
 	h, model := testHandler(t)
 	slow := &slowExecutor{FakeExecutor: &pipeline.FakeExecutor{}, entered: make(chan struct{}), release: make(chan struct{})}
@@ -1084,14 +1121,14 @@ func TestChatshell_Scenario4_AmbiguousReference_ThroughNaturalLanguageLLM(t *tes
 	var m tea.Model = model
 	var cmd tea.Cmd
 	m, cmd = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m = drain(m, cmd, 6)
+	m = drain(m, cmd)
 	// Not one of sneat-rules' fixed help phrases, and not shaped like any
 	// deterministic reschedule phrasing -- must fall through to NeedsLLM.
 	for _, r := range "please sort out my dentist thing" {
 		m, _ = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
 	}
 	m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = drain(m, cmd, 40)
+	m = drain(m, cmd)
 
 	view := m.View().Content
 	if !strings.Contains(view, "Dentist checkup") || !strings.Contains(view, "Dentist follow-up") {
@@ -1140,12 +1177,12 @@ func TestChatshell_Scenario5_MoveItToFriday_ThroughUI_FakeLLM(t *testing.T) {
 	var m tea.Model = model
 	var cmd tea.Cmd
 	m, cmd = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m = drain(m, cmd, 6)
+	m = drain(m, cmd)
 	for _, r := range "move it to Friday" {
 		m, _ = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
 	}
 	m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = drain(m, cmd, 40)
+	m = drain(m, cmd)
 
 	view := m.View().Content
 	if !strings.Contains(view, "yes/no") {
@@ -1294,12 +1331,12 @@ func TestOnStreamEvent_UnsupportedKind_LogsRawKind_AndAnswersPlainly(t *testing.
 	var m tea.Model = model
 	var cmd tea.Cmd
 	m, cmd = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	m = drain(m, cmd, 6)
+	m = drain(m, cmd)
 	for _, r := range "add a yoga class every Monday" {
 		m, _ = m.Update(tea.KeyPressMsg{Text: string(r), Code: r})
 	}
 	m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = drain(m, cmd, 40)
+	m = drain(m, cmd)
 
 	view := m.View().Content
 	if strings.Contains(view, "system: error") || strings.Contains(view, "no executor case") {
