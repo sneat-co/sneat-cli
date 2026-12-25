@@ -18,11 +18,11 @@ require (
 	github.com/sneat-co/calendarius/backend v0.26.13
 	github.com/sneat-co/contactus/backend v0.14.27
 	github.com/sneat-co/listus/backend v0.1.18
-	github.com/sneat-co/sneat-ai-backend v0.11.72
+	github.com/sneat-co/sneat-ai-backend v0.11.73
 	github.com/sneat-co/sneat-bots v0.30.31
 	github.com/sneat-co/sneat-core-modules v0.142.29
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
-	github.com/sneat-co/sneat-go-core v0.91.14
+	github.com/sneat-co/sneat-go-core v0.92.0
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
 	github.com/spf13/cobra v1.10.2
 	github.com/strongo/aichat v0.15.15
