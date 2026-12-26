@@ -18,7 +18,10 @@ func NewSpacesReader(cfg config.Config, ts oauth2.TokenSource) *SpacesReader {
 	return &SpacesReader{cfg: cfg, ts: ts}
 }
 
-// ListSpaces returns the `spaces` map from the users/{uid} document.
+// ListSpaces returns the `spaces` map from the users/{uid} document, without the
+// archived spaces: every caller lists the spaces a person works in, or picks one
+// for them. A command that takes a space ID and does not look it up here still
+// works on an archived space.
 func (r *SpacesReader) ListSpaces(ctx context.Context, uid string) (map[string]any, error) {
 	db, err := Open(ctx, r.cfg, r.ts)
 	if err != nil {
@@ -33,12 +36,16 @@ func (r *SpacesReader) ListSpaces(ctx context.Context, uid string) (map[string]a
 	return spacesFromUser(user), nil
 }
 
-// spacesFromUser extracts the `spaces` map from a user document, defaulting to
-// an empty (non-nil) map so callers always emit a JSON object.
+// spacesFromUser extracts the `spaces` map from a user document without the
+// archived ones, defaulting to an empty (non-nil) map so callers always emit a
+// JSON object.
 func spacesFromUser(user map[string]any) map[string]any {
-	spaces, _ := user["spaces"].(map[string]any)
-	if spaces == nil {
-		spaces = map[string]any{}
+	spaces := map[string]any{}
+	all, _ := user["spaces"].(map[string]any)
+	for id, space := range all {
+		if brief, _ := space.(map[string]any); brief["status"] != "archived" {
+			spaces[id] = space
+		}
 	}
 	return spaces
 }

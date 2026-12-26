@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/sneat-co/sneat-cli/internal/spacetype"
 	"github.com/spf13/cobra"
 )
 
@@ -15,10 +16,11 @@ const defaultSpaceType = "family"
 //   - "" falls back to the current space (set by `space use`), then to the
 //     family space;
 //   - the pseudo ids "family"/"private" resolve to the user's single space of
-//     that type (a user has at most one default family and one private space).
+//     that type (a user has at most one default family and one private space);
+//     "personal", the stored name of the private type, works too.
 func resolveSpaceID(cmd *cobra.Command, env Env, flagValue string) (string, error) {
 	candidate := flagValue
-	if candidate != "" && candidate != "family" && candidate != "private" {
+	if candidate != "" && !spacetype.IsPseudoID(candidate) {
 		return candidate, nil // explicit real id
 	}
 
@@ -32,7 +34,7 @@ func resolveSpaceID(cmd *cobra.Command, env Env, flagValue string) (string, erro
 			candidate = defaultSpaceType
 		}
 	}
-	if candidate != "family" && candidate != "private" {
+	if !spacetype.IsPseudoID(candidate) {
 		return candidate, nil // current space was a real id
 	}
 
@@ -51,7 +53,7 @@ func resolveSpaceID(cmd *cobra.Command, env Env, flagValue string) (string, erro
 func spaceIDByType(spaces map[string]any, spaceType string) (string, error) {
 	var found []string
 	for id, v := range spaces {
-		if b, ok := v.(map[string]any); ok && str(b["type"]) == spaceType {
+		if spacetype.Of(v) == spacetype.Canonical(spaceType) {
 			found = append(found, id)
 		}
 	}

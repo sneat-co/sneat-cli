@@ -9,16 +9,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sneat-co/sneat-cli/internal/spacetype"
 
 	"github.com/strongo/aichat/ai"
 	"github.com/strongo/aichat/ai/aiconfig"
@@ -235,7 +236,8 @@ func newClientContext(version, installationID string) *ai.ClientContext {
 // is a real space ID; a PSEUDO id ("family"/"private", case-insensitive --
 // session.Session.CurrentSpace's own documented shape) is resolved to the
 // user's single space of that type first (see spaceIDByType); failing
-// that, the user's family space if one exists among their spaces; else the
+// that, the user's family space if one exists among their spaces; else their
+// personal space; else the
 // lowest space ID after sorting -- never map iteration order. A read
 // failure or an account with no spaces leaves spaceID empty; every pipeline
 // call that needs one then answers "no space" rather than panicking
@@ -255,7 +257,7 @@ func newClientContext(version, installationID string) *ai.ClientContext {
 // coordinator brief) so chat starts in the same real space the rest of the
 // CLI would.
 func defaultSpaceID(ctx context.Context, spaces chat.SpacesReader, uid, currentSpace string) string {
-	if currentSpace != "" && !isPseudoSpaceID(currentSpace) {
+	if currentSpace != "" && !spacetype.IsPseudoID(currentSpace) {
 		return currentSpace
 	}
 	if spaces == nil {
@@ -274,27 +276,21 @@ func defaultSpaceID(ctx context.Context, spaces chat.SpacesReader, uid, currentS
 			return id
 		}
 	}
-	ids := make([]string, 0, len(m))
-	for id, info := range m {
-		ids = append(ids, id)
-		if isFamilySpace(info) {
-			return id
+	ids := slices.Sorted(maps.Keys(m))
+	// The personal space comes before any other: what a person adds to a
+	// shared space by mistake is seen by others.
+	for _, spaceType := range []string{spacetype.Family, spacetype.Personal} {
+		for _, id := range ids {
+			if spacetype.Of(m[id]) == spaceType {
+				return id
+			}
 		}
 	}
-	slices.Sort(ids)
 	return ids[0]
 }
 
-// isPseudoSpaceID reports whether id is one of session.Session.CurrentSpace's
-// documented pseudo ids ("family"/"private") rather than a real space ID,
-// matching case-insensitively the same way spaceIDByType's own type
-// comparison and cmd/sneat/commands/space_resolve.go's resolveSpaceID do.
-func isPseudoSpaceID(id string) bool {
-	return strings.EqualFold(id, "family") || strings.EqualFold(id, "private")
-}
-
 // spaceIDByType finds the single space among spaces whose brief's "type"
-// field equals spaceType (case-insensitively) -- mirrors
+// field is spaceType (see package spacetype) -- mirrors
 // cmd/sneat/commands/space_resolve.go's own spaceIDByType (that package is
 // owned by another agent and internal/ cannot import cmd/, so this is a
 // deliberate, small duplication of the same convention rather than a
@@ -304,10 +300,8 @@ func isPseudoSpaceID(id string) bool {
 func spaceIDByType(spaces map[string]any, spaceType string) (id string, ok bool) {
 	var found []string
 	for spaceID, brief := range spaces {
-		if b, _ := brief.(map[string]any); b != nil {
-			if t, _ := b["type"].(string); strings.EqualFold(t, spaceType) {
-				found = append(found, spaceID)
-			}
+		if spacetype.Of(brief) == spacetype.Canonical(spaceType) {
+			found = append(found, spaceID)
 		}
 	}
 	if len(found) != 1 {
@@ -345,18 +339,6 @@ func locationFromName(name string) *time.Location {
 		return time.Local
 	}
 	return loc
-}
-
-// isFamilySpace reports whether a space-list entry is the user's family
-// space, matching internal/chat/processor.go's own "type" field convention
-// (see resolveSpace) rather than a separately-invented shape.
-func isFamilySpace(info any) bool {
-	b, _ := info.(map[string]any)
-	if b == nil {
-		return false
-	}
-	t, _ := b["type"].(string)
-	return strings.EqualFold(t, "family")
 }
 
 // userCacheDir/mkdirAll/openLogFile are newDebugLogger's own seams over the
