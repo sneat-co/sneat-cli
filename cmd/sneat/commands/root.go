@@ -9,6 +9,7 @@ import (
 	"github.com/sneat-co/sneat-ai-backend/dto4sneatai"
 	"github.com/sneat-co/sneat-cli/internal/browserauth"
 	"github.com/sneat-co/sneat-cli/internal/config"
+	"github.com/sneat-co/sneat-cli/internal/mcpserver"
 	"github.com/sneat-co/sneat-cli/internal/session"
 	"github.com/sneat-co/sneat-cli/internal/sneatauth"
 	"github.com/spf13/cobra"
@@ -55,6 +56,10 @@ type Env struct {
 	// NewActionsAPI builds the client for the `sneat action`/`context`/`query`
 	// command families (Action Protocol, sneat-ai-backend's `/v0/sneatai/*`).
 	NewActionsAPI func(cfg config.Config) (ActionsAPI, error)
+	// NewMCPAPI builds what the tools of `sneat mcp serve` call.
+	NewMCPAPI func(cfg config.Config) mcpserver.API
+	// MCPClock is the clock for repeating a change. Nil means the real one.
+	MCPClock mcpserver.Clock
 	// IsTerminal reports whether interactive prompts are possible (stdin is a TTY).
 	IsTerminal func() bool
 	// RunContactForm collects contact fields interactively.

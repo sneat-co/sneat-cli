@@ -201,6 +201,9 @@ func TestNewEnv_ClosuresAreLazy(t *testing.T) {
 	if a, err := env.NewActionsAPI(cfg); err != nil || a == nil {
 		t.Fatalf("NewActionsAPI() = %v, %v", a, err)
 	}
+	if a := env.NewMCPAPI(cfg); a == nil {
+		t.Fatal("NewMCPAPI() = nil")
+	}
 	// IsTerminal: no assertion on the value (sandboxed test runners have no
 	// controlling terminal, so it should be false, but that's an environment
 	// fact, not behaviour this test owns) -- calling it covers the closure.

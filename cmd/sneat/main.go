@@ -18,6 +18,8 @@ import (
 	"github.com/sneat-co/sneat-cli/internal/config"
 	"github.com/sneat-co/sneat-cli/internal/deviceflow"
 	"github.com/sneat-co/sneat-cli/internal/firestoredb"
+	"github.com/sneat-co/sneat-cli/internal/mcpapi"
+	"github.com/sneat-co/sneat-cli/internal/mcpserver"
 	"github.com/sneat-co/sneat-cli/internal/session"
 	"github.com/sneat-co/sneat-cli/internal/sneatapi"
 	"github.com/sneat-co/sneat-cli/internal/sneatauth"
@@ -90,6 +92,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		commands.Action(env),
 		commands.Context(env),
 		commands.Query(env),
+		commands.MCP(env, info.Version),
 		commands.SelfUpdateCommand(info.Version),
 		commands.InstallCommand(),
 		commands.UninstallCommand(),
@@ -189,6 +192,12 @@ func newEnv(info buildinfo.Info) (commands.Env, error) {
 			auth := sneatauth.New(sneatauth.Options{APIKey: cfg.APIKey, AuthEmulatorHost: cfg.AuthEmulatorHost})
 			ts := tokensrc.FromEnvOrSession(os.Getenv, context.Background(), store, auth, time.Now)
 			return sneatapi.New(cfg.APIBaseURL, ts, nil), nil
+		},
+		NewMCPAPI: func(cfg config.Config) mcpserver.API {
+			// Each call of a tool brings a context with a deadline.
+			auth := sneatauth.New(sneatauth.Options{APIKey: cfg.APIKey, AuthEmulatorHost: cfg.AuthEmulatorHost})
+			ts := tokensrc.NewShared(tokensrc.FromEnvOrSession(os.Getenv, context.Background(), store, auth, time.Now))
+			return mcpapi.New(sneatapi.New(cfg.APIBaseURL, ts, nil))
 		},
 		IsTerminal:     func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },
 		RunContactForm: commands.RunContactForm,

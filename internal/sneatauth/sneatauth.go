@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -143,11 +144,42 @@ func (c *Client) doJSON(ctx context.Context, endpoint, contentType string, body 
 		}
 		_ = jsonv2.Unmarshal(data, &e, jsonv1.DefaultOptionsV1())
 		if e.Error.Message != "" {
-			return fmt.Errorf("firebase auth: %s", e.Error.Message)
+			return &StatusError{StatusCode: resp.StatusCode, Message: e.Error.Message}
 		}
-		return fmt.Errorf("firebase auth: http %d", resp.StatusCode)
+		return &StatusError{StatusCode: resp.StatusCode}
 	}
 	return jsonv2.Unmarshal(data, out, jsonv1.DefaultOptionsV1())
+}
+
+// StatusError is returned when Firebase answers with a status other than 2xx.
+type StatusError struct {
+	StatusCode int
+	// Message starts with Firebase's error code, such as TOKEN_EXPIRED. It is
+	// empty if the answer has none, for example one from a proxy.
+	Message string
+}
+
+func (e *StatusError) Error() string {
+	if e.Message != "" {
+		return "firebase auth: " + e.Message
+	}
+	return fmt.Sprintf("firebase auth: http %d", e.StatusCode)
+}
+
+// signInEnded are the error codes that say that a refresh token is no good.
+// https://firebase.google.com/docs/reference/rest/auth#section-refresh-token
+var signInEnded = []string{
+	"TOKEN_EXPIRED", "USER_DISABLED", "USER_NOT_FOUND", "INVALID_REFRESH_TOKEN", "MISSING_REFRESH_TOKEN",
+}
+
+// SignInEnded reports whether Firebase refused the sign-in itself. After any
+// other error, such as an outage or a limit, the same sign-in can still work.
+func (e *StatusError) SignInEnded() bool {
+	if e.StatusCode != http.StatusBadRequest && e.StatusCode != http.StatusUnauthorized {
+		return false
+	}
+	code, _, _ := strings.Cut(e.Message, " ")
+	return slices.Contains(signInEnded, code)
 }
 
 func parseSeconds(s string) time.Duration {

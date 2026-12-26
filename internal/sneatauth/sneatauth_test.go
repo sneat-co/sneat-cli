@@ -167,3 +167,23 @@ func TestNew_EmulatorBases(t *testing.T) {
 		t.Fatalf("secureTokenBase = %q", c.secureTokenBase)
 	}
 }
+
+func TestStatusError_SignInEnded(t *testing.T) {
+	for _, tt := range []struct {
+		err  StatusError
+		want bool
+		text string
+	}{
+		{StatusError{400, "TOKEN_EXPIRED"}, true, "firebase auth: TOKEN_EXPIRED"},
+		{StatusError{400, "INVALID_REFRESH_TOKEN"}, true, "firebase auth: INVALID_REFRESH_TOKEN"},
+		{StatusError{401, "USER_DISABLED : by an administrator"}, true, "firebase auth: USER_DISABLED : by an administrator"},
+		{StatusError{400, "API key not valid."}, false, "firebase auth: API key not valid."},
+		{StatusError{400, ""}, false, "firebase auth: http 400"},
+		{StatusError{429, "TOKEN_EXPIRED"}, false, "firebase auth: TOKEN_EXPIRED"},
+		{StatusError{503, ""}, false, "firebase auth: http 503"},
+	} {
+		if got := tt.err.SignInEnded(); got != tt.want || tt.err.Error() != tt.text {
+			t.Errorf("%+v: %v, %q", tt.err, got, tt.err.Error())
+		}
+	}
+}

@@ -41,16 +41,28 @@ func New(ctx context.Context, store SessionStore, auth Refresher, now func() tim
 	return &Source{ctx: ctx, store: store, auth: auth, now: now}
 }
 
+// RefreshError is returned when the sign-in could not be renewed. It says
+// nothing about whether the sign-in is still good.
+type RefreshError struct{ Err error }
+
+func (e *RefreshError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the reason.
+func (e *RefreshError) Unwrap() error { return e.Err }
+
 // Token returns the current ID token, refreshing it first if near expiry.
-func (s *Source) Token() (*oauth2.Token, error) {
+func (s *Source) Token() (*oauth2.Token, error) { return s.TokenContext(s.ctx) }
+
+// TokenContext is Token with a context that ends the refresh.
+func (s *Source) TokenContext(ctx context.Context) (*oauth2.Token, error) {
 	sess, err := s.store.Load()
 	if err != nil {
 		return nil, err
 	}
 	if s.now().After(sess.ExpiresAt.Add(-refreshSkew)) {
-		res, err := s.auth.Refresh(s.ctx, sess.RefreshToken)
+		res, err := s.auth.Refresh(ctx, sess.RefreshToken)
 		if err != nil {
-			return nil, err
+			return nil, &RefreshError{Err: err}
 		}
 		sess.IDToken = res.IDToken
 		if res.RefreshToken != "" {
@@ -91,4 +103,39 @@ func FromEnvOrSession(getenv func(string) string, ctx context.Context, store Ses
 		}
 	}
 	return New(ctx, store, auth, now)
+}
+
+// contextSource is a source that can stop when a context ends.
+type contextSource interface {
+	TokenContext(ctx context.Context) (*oauth2.Token, error)
+}
+
+// Shared lets several calls use one source at the same time. Only one of them
+// refreshes and saves the session. The others wait for it, each only as long as
+// its own context allows.
+type Shared struct {
+	turn   chan struct{} // holds one value while a call uses the source
+	source oauth2.TokenSource
+}
+
+// NewShared wraps source.
+func NewShared(source oauth2.TokenSource) *Shared {
+	return &Shared{turn: make(chan struct{}, 1), source: source}
+}
+
+// Token returns the token of the wrapped source.
+func (s *Shared) Token() (*oauth2.Token, error) { return s.TokenContext(context.Background()) }
+
+// TokenContext returns the token of the wrapped source, or the error of ctx.
+func (s *Shared) TokenContext(ctx context.Context) (*oauth2.Token, error) {
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if source, ok := s.source.(contextSource); ok {
+		return source.TokenContext(ctx)
+	}
+	return s.source.Token()
 }
