@@ -144,8 +144,8 @@ Which space it acts on is resolved from its optional argument, in this order:
 
 1. no argument — the session's active space; if none is selected, a reply saying so and pointing at `/spaces`;
 2. an argument matching a space ID the user has — that space;
-3. an argument matching a space **type** (`family`, `private`, …) that exactly one of the user's spaces has — that space, so `/contacts family` finds the family space without its ID;
-4. anything else — a reply saying no such space, naming what was asked for; a type matching more than one space is named as ambiguous rather than guessed.
+3. an argument matching a space **type** (`family`, `private` or its stored name `personal`, …) that exactly one of the user's spaces has — that space, so `/contacts family` finds the family space without its ID;
+4. anything else, an archived space included — a reply saying there is no such space or it is archived, naming what was asked for; a type matching more than one space is named as ambiguous rather than guessed.
 
 A type resolving to zero or several spaces is answered, never guessed: picking one would act on data the user did not name.
 

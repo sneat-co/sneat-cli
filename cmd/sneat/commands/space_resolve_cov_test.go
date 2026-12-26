@@ -68,6 +68,19 @@ func TestResolveSpaceID_NoMatchingSpace(t *testing.T) {
 	}
 }
 
+// The personal space's type was renamed from "private" to "personal"; both names
+// find it, whichever one is stored.
+func TestSpaceIDByType_PersonalSpaceByEitherName(t *testing.T) {
+	for _, stored := range []string{"private", "personal"} {
+		spaces := map[string]any{"famID": map[string]any{"type": "family"}, "ownID": map[string]any{"type": stored}}
+		for _, wanted := range []string{"private", "personal"} {
+			if got, err := spaceIDByType(spaces, wanted); err != nil || got != "ownID" {
+				t.Errorf("stored %q, wanted %q: got %q, %v", stored, wanted, got, err)
+			}
+		}
+	}
+}
+
 func TestResolveSpaceID_MultipleMatchingSpaces(t *testing.T) {
 	env := contactsEnv(&fakeContactsReader{})
 	env.NewSpacesReader = func(config.Config) (SpacesReader, error) {

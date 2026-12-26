@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/bots-go-framework/bots-go-core/botkb"
+	"github.com/sneat-co/sneat-cli/internal/spacetype"
 )
 
 // SpacesReader lists the signed-in user's spaces.
@@ -439,17 +440,15 @@ func (p *processor) resolveSpace(ctx context.Context, arg string) (id string, re
 	// guessed: acting on a space the user did not name is the mistake to avoid.
 	var matches []string
 	for id, brief := range spaces {
-		if b, _ := brief.(map[string]any); b != nil {
-			if t, _ := b["type"].(string); strings.EqualFold(t, arg) {
-				matches = append(matches, id)
-			}
+		if spacetype.Of(brief) == spacetype.Canonical(arg) {
+			matches = append(matches, id)
 		}
 	}
 	switch len(matches) {
 	case 1:
 		return matches[0], nil, nil
 	case 0:
-		return "", &Reply{Text: fmt.Sprintf("You have no space %q.", arg)}, nil
+		return "", &Reply{Text: fmt.Sprintf("You have no space %q, or it is archived.", arg)}, nil
 	default:
 		return "", &Reply{Text: fmt.Sprintf("You have %d %q spaces — name one by ID: /contacts <id>.", len(matches), arg)}, nil
 	}
@@ -647,24 +646,17 @@ func spaceLabel(brief any, id string) string {
 	return id
 }
 
-// Space types Sneat creates for every user. They are the two spaces every user
-// has, and the ones a plain alphabetical sort would scatter among custom
-// spaces, so they are pinned to the end instead — family last of all
-// (REQ: spaces-command).
-const (
-	spaceTypePrivate = "private"
-	spaceTypeFamily  = "family"
-)
-
-// spaceRank orders the classes of space. Lower sorts earlier, so family — the
+// spaceRank orders the classes of space. The family and the personal space are
+// created for every user and a plain alphabetical sort would scatter them among
+// custom spaces, so they are pinned to the end, family last of all
+// (REQ: spaces-command). Lower sorts earlier, so family — the
 // space a user opens most — lands last, in the seat nearest the renderer's
 // entry point and so the cheapest to reach.
 func spaceRank(brief any) int {
-	b, _ := brief.(map[string]any)
-	switch spaceType, _ := b["type"].(string); strings.ToLower(spaceType) {
-	case spaceTypeFamily:
+	switch spacetype.Of(brief) {
+	case spacetype.Family:
 		return 2
-	case spaceTypePrivate:
+	case spacetype.Personal:
 		return 1
 	default:
 		return 0

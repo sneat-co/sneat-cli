@@ -112,6 +112,26 @@ func TestDefaultSpaceID(t *testing.T) {
 		}
 	})
 
+	t.Run("personal space before any other when no family space", func(t *testing.T) {
+		noFamily := spaceIDFakeSpaces{
+			"space-a": map[string]any{"type": "club"},
+			"space-b": map[string]any{"type": "personal"},
+		}
+		if got := defaultSpaceID(context.Background(), noFamily, "u1", ""); got != "space-b" {
+			t.Fatalf("got %q, want space-b (personal)", got)
+		}
+	})
+
+	t.Run("lowest id when neither family nor personal", func(t *testing.T) {
+		others := spaceIDFakeSpaces{
+			"space-b": map[string]any{"type": "club"},
+			"space-a": map[string]any{"type": "team"},
+		}
+		if got := defaultSpaceID(context.Background(), others, "u1", ""); got != "space-a" {
+			t.Fatalf("got %q, want space-a (lowest sorted id)", got)
+		}
+	})
+
 	t.Run("no spaces returns empty", func(t *testing.T) {
 		got := defaultSpaceID(context.Background(), spaceIDFakeSpaces{}, "u1", "")
 		if got != "" {
@@ -155,6 +175,16 @@ func TestDefaultSpaceID_PseudoSpace(t *testing.T) {
 		}
 	})
 
+	t.Run("pseudo private resolves to a space stored as personal", func(t *testing.T) {
+		current := spaceIDFakeSpaces{
+			"space-c": map[string]any{"type": "personal"},
+			"space-b": map[string]any{"type": "family"},
+		}
+		if got := defaultSpaceID(context.Background(), current, "u1", "private"); got != "space-c" {
+			t.Fatalf("got %q, want space-c", got)
+		}
+	})
+
 	t.Run("pseudo id matched case-insensitively", func(t *testing.T) {
 		got := defaultSpaceID(context.Background(), spaces, "u1", "Family")
 		if got != "space-b" {
@@ -184,46 +214,9 @@ func TestDefaultSpaceID_PseudoSpace(t *testing.T) {
 		}
 		got := defaultSpaceID(context.Background(), twoFamilies, "u1", "family")
 		if got != "space-a" && got != "space-b" {
-			t.Fatalf("got %q, want one of the two family spaces (fallback picks by isFamilySpace, not a guess)", got)
+			t.Fatalf("got %q, want one of the two family spaces (the fallback picks a family space)", got)
 		}
 	})
-}
-
-// TestIsPseudoSpaceID covers the pseudo/real id distinction directly.
-func TestIsPseudoSpaceID(t *testing.T) {
-	for _, id := range []string{"family", "Family", "FAMILY", "private", "Private"} {
-		if !isPseudoSpaceID(id) {
-			t.Errorf("isPseudoSpaceID(%q) = false, want true", id)
-		}
-	}
-	for _, id := range []string{"", "space-a", "familyish", "myprivate"} {
-		if isPseudoSpaceID(id) {
-			t.Errorf("isPseudoSpaceID(%q) = true, want false", id)
-		}
-	}
-}
-
-// TestIsFamilySpace covers the family-type match, a non-family type, and
-// the defensively-nil/wrong-shape info branches.
-func TestIsFamilySpace(t *testing.T) {
-	if !isFamilySpace(map[string]any{"type": "family"}) {
-		t.Error("type=family should be a family space")
-	}
-	if !isFamilySpace(map[string]any{"type": "FAMILY"}) {
-		t.Error("type match should be case-insensitive")
-	}
-	if isFamilySpace(map[string]any{"type": "private"}) {
-		t.Error("type=private should not be a family space")
-	}
-	if isFamilySpace(map[string]any{}) {
-		t.Error("a map with no type key should not be a family space")
-	}
-	if isFamilySpace("not a map") {
-		t.Error("a non-map info value should not be a family space")
-	}
-	if isFamilySpace(nil) {
-		t.Error("nil info should not be a family space")
-	}
 }
 
 // TestSidebarRender_IconsAndFallbacks covers every icon branch (todo,

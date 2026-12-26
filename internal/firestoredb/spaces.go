@@ -20,7 +20,8 @@ func NewSpacesReader(cfg config.Config, ts oauth2.TokenSource) *SpacesReader {
 
 // ListSpaces returns the `spaces` map from the users/{uid} document, without the
 // archived spaces: every caller lists the spaces a person works in, or picks one
-// for them. An archived space can still be named by its ID.
+// for them. A command that takes a space ID and does not look it up here still
+// works on an archived space.
 func (r *SpacesReader) ListSpaces(ctx context.Context, uid string) (map[string]any, error) {
 	db, err := Open(ctx, r.cfg, r.ts)
 	if err != nil {
