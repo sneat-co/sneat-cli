@@ -66,7 +66,12 @@ func project(uid string, records []record.Record) ([]Connection, error) {
 		if g.Owner != uid {
 			return nil, errInvalid
 		}
-		page = append(page, Connection{ID: rec.Key().ID.(string), Client: clients[g.Client].label, Created: g.Created, Expires: g.Expires, Revoked: g.Revoked, Spaces: g.Spaces})
+		pending := g.AccessHash == ""
+		until := g.Expires
+		if pending {
+			until = g.CodeUntil
+		}
+		page = append(page, Connection{Pending: pending, ID: rec.Key().ID.(string), Client: clients[g.Client].label, Created: g.Created, Expires: until, Revoked: g.Revoked, Spaces: g.Spaces})
 	}
 	return page, nil
 }

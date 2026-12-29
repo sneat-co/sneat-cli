@@ -220,8 +220,11 @@
               (c.revoked
                 ? "Disconnected"
                 : expired
-                  ? "Expired"
-                  : "Until " + new Date(c.expires).toLocaleDateString()),
+                  ? c.pending
+                    ? "Setup expired"
+                    : "Expired"
+                  : (c.pending ? "Finish setup by " : "Until ") +
+                    new Date(c.expires).toLocaleString()),
           );
           node(
             "small",

@@ -30,6 +30,7 @@ type Connection struct {
 	Expires time.Time         `json:"expires"`
 	Created time.Time         `json:"created"`
 	Spaces  map[string]string `json:"spaces"`
+	Pending bool              `json:"pending"`
 	Revoked bool              `json:"revoked"`
 }
 

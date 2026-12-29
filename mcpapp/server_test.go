@@ -124,6 +124,10 @@ func TestConnection(t *testing.T) {
 			grant.Set(k, saved)
 		}
 	}
+	pending := requestTo(t, c, "/mcp/grants", "browser", request{}, 200)
+	if !strings.Contains(pending, `"pending":true`) {
+		t.Fatal("unfinished connection shown as active")
+	}
 	tokens := requestTo(t, c, "/mcp/token", "", grant, 200)
 	access := field(t, tokens, "access_token")
 	id, _ := splitToken(access, "a")
@@ -147,6 +151,7 @@ func TestConnection(t *testing.T) {
 	check(requestTo(t, c, "/mcp", access, rpc("list_items_add", `{"space_id":"one","list_id":"buy!groceries","items":[{"title":"milk"}],"operation_id":"16426df6-a23d-4166-8a91-a573abdc355a"}`), 200), `"isError":true`)
 	list := requestTo(t, c, "/mcp/grants", "browser", request{}, 200)
 	check(list, id)
+	check(list, `"pending":false`)
 	if strings.Contains(list, "Hash") {
 		t.Fatal("private fields returned")
 	}
