@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Connected assistants · Sneat.app</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 16px/1.5 system-ui;
+      --ink: light-dark(#142e34, #eef8f3);
+      --line: light-dark(#dce5e2, #3a504f);
+      --accent: light-dark(#006857, #83e6ce);
+      color: var(--ink);
+    }
+    body {
+      margin: 0 auto;
+      max-width: 34rem;
+      padding: clamp(20px, 7vw, 72px) 20px;
+    }
+    strong,
+    a {
+      color: var(--accent);
+    }
+    h1 {
+      line-height: 1.13;
+      font-size: 2rem;
+      letter-spacing: -0.04em;
+      margin: 28px 0 12px;
+    }
+    p {
+      margin: 8px 0 20px;
+    }
+    button,
+    select {
+      background: Canvas;
+      color: inherit;
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button {
+      font-weight: 600;
+    }
+    button:disabled {
+      opacity: 0.52;
+    }
+    button.primary {
+      background: var(--accent);
+      color: Canvas;
+      border-color: transparent;
+    }
+    label,
+    article {
+      border-top: 1px solid var(--line);
+      padding: 14px 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    span {
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+    }
+    small {
+      display: block;
+      margin: 10px 0 20px;
+    }
+    #status {
+      color: light-dark(#963b00, #ffc098);
+    }
+    footer {
+      margin-top: 36px;
+      font-size: 0.86rem;
+    }
+  </style>
+  <main>
+    <strong>Sneat.app</strong>
+    <h1 id="heading">Connected assistants</h1>
+    <p id="intro">
+      Choose the Google account you use for Sneat. Your Spaces stay private
+      until you choose what to share.
+    </p>
+    <button class="primary" id="signin" disabled>Choose Google account</button>
+    <small id="account"></small>
+    <section id="rows"></section>
+    <p id="status" role="status">Preparing sign-in…</p>
+    <footer><a href="/mcp/connections">Manage assistant access</a></footer>
+  </main>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+    import {
+      initializeAuth,
+      inMemoryPersistence,
+      browserPopupRedirectResolver,
+      signInWithPopup,
+      GoogleAuthProvider,
+    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+    const el = (id) => document.getElementById(id),
+      rows = el("rows"),
+      status = el("status"),
+      signin = el("signin");
+    const connecting = location.pathname === "/mcp/authorize",
+      query = connecting ? location.search.slice(1) : "";
+    let auth, user;
+    function node(type, parent, text = "") {
+      const n = document.createElement(type);
+      n.textContent = text;
+      parent.append(n);
+      return n;
+    }
+    function button(parent, text, action) {
+      const b = node("button", parent, text);
+      b.onclick = async () => {
+        if (signin.disabled) return;
+        signin.disabled = true;
+        const frozen = [
+          ...rows.querySelectorAll("button:enabled, select:enabled"),
+        ].filter((control) => control !== b);
+        frozen.forEach((control) => (control.disabled = true));
+        b.disabled = true;
+        status.textContent = "";
+        try {
+          await action(b);
+        } catch {
+          status.textContent =
+            "Could not complete the request. Check your connections before trying again.";
+          b.disabled = false;
+        } finally {
+          if (!connecting || !b.disabled) {
+            frozen.forEach((control) => (control.disabled = false));
+            signin.disabled = false;
+          }
+        }
+      };
+      return b;
+    }
+    async function post(path, data) {
+      const result = await fetch("/mcp/" + path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + (await user.getIdToken()),
+        },
+        body: JSON.stringify(data),
+      });
+      if (!result.ok) throw Error();
+      return result.json();
+    }
+    function name(s) {
+      return s.title || "Untitled " + s.type + " · " + s.space_id.slice(-6);
+    }
+    async function load(cursor = "") {
+      const data = await post("grants", { query, cursor });
+      if (!cursor) rows.replaceChildren();
+      if (connecting) {
+        el("heading").textContent = "Connect " + data.client;
+        el("intro").textContent =
+          "Choose up to 100 Spaces for up to " +
+          (data.offline ? "30 days" : "15 minutes") +
+          ". Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
+        const selected = new Map();
+        for (const s of data.spaces) {
+          const row = node("label", rows);
+          node("span", row, name(s));
+          const control = node("select", row);
+          control.add(new Option("No access", ""));
+          control.add(new Option("Read only", "read"));
+          if (data.write) control.add(new Option("Read & write", "write"));
+          control.onchange = () => {
+            if (control.value) selected.set(s.space_id, control.value);
+            else selected.delete(s.space_id);
+            approve.disabled = !selected.size || selected.size > 100;
+            approve.textContent = "Allow access (" + selected.size + ")";
+          };
+        }
+        if (!data.spaces.length)
+          node("p", rows, "This account has no active Spaces.");
+        const approve = button(rows, "Allow access", async () => {
+          approve.setAttribute("aria-busy", "true");
+          try {
+            const out = await post("consent", {
+              query,
+              spaces: Object.fromEntries(selected),
+            });
+            location.replace(out.redirect);
+          } finally {
+            approve.removeAttribute("aria-busy");
+          }
+        });
+        approve.className = "primary";
+        approve.disabled = true;
+        button(rows, "Cancel", () => {
+          if (approve.getAttribute("aria-busy") === "true") return;
+          location.replace(data.cancel);
+        });
+      } else {
+        el("intro").textContent =
+          "Disconnecting stops future requests. It won’t remove any information already shared in a chat.";
+        const names = new Map(data.spaces.map((s) => [s.space_id, name(s)]));
+        const connections = data.connections || [];
+        if (!connections.length && !cursor)
+          node(
+            "p",
+            rows,
+            "No connected assistants. To get started, add https://mcp.sneat.app/mcp as an OAuth connection in your assistant.",
+          );
+        for (const c of connections) {
+          const row = node("article", rows),
+            expired = new Date(c.expires) <= new Date();
+          const desc = node(
+            "span",
+            row,
+            c.client +
+              " · " +
+              (c.revoked
+                ? "Disconnected"
+                : expired
+                  ? "Expired"
+                  : "Until " + new Date(c.expires).toLocaleDateString()),
+          );
+          node(
+            "small",
+            desc,
+            Object.entries(c.spaces)
+              .map(
+                ([id, level]) =>
+                  (names.get(id) || "Unavailable Space") + " · " + level,
+              )
+              .join("\n"),
+          );
+          if (!expired && !c.revoked)
+            button(row, "Disconnect", async (b) => {
+              await post("disconnect", { id: c.id });
+              b.textContent = "Disconnected";
+            });
+        }
+        if (connections.length === 50)
+          button(rows, "Show more", async (b) => {
+            await load(connections.at(-1).id);
+            b.remove();
+          });
+      }
+    }
+    try {
+      if (connecting && !query) throw Error();
+      const app = initializeApp(
+        await (await fetch("/oauth/firebase-config")).json(),
+      );
+      auth = initializeAuth(app, {
+        persistence: inMemoryPersistence,
+        popupRedirectResolver: browserPopupRedirectResolver,
+      });
+      signin.disabled = false;
+      status.textContent = "";
+      signin.onclick = async () => {
+        signin.disabled = true;
+        rows.replaceChildren();
+        el("account").textContent = "";
+        status.textContent = "";
+        try {
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: "select_account" });
+          user = (await signInWithPopup(auth, provider)).user;
+          el("account").textContent = user.email;
+          signin.textContent = "Switch account";
+          await load();
+        } catch {
+          status.textContent =
+            "Unable to load access settings. Check your sign-in or restart the connection from your assistant.";
+        } finally {
+          signin.disabled = false;
+        }
+      };
+    } catch {
+      status.textContent =
+        "Start a new connection from your assistant or try again later.";
+    }
+  </script>
+</html>

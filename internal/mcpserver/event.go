@@ -23,12 +23,13 @@ var weekdays = map[string]time.Weekday{
 }
 
 type eventCreateInput struct {
-	SpaceID  string   `json:"space_id" jsonschema:"from spaces_list"`
-	Title    string   `json:"title" jsonschema:"short, at most 100 bytes"`
-	Start    string   `json:"start" jsonschema:"local date and time in time_zone, like 2027-01-12T15:00. For a weekly event, the first one"`
-	End      string   `json:"end" jsonschema:"local date and time in time_zone, like 2027-01-12T16:00. If the person gave no end, ask, or use one hour after the start and say so"`
-	TimeZone string   `json:"time_zone" jsonschema:"IANA name of the zone that start and end are in, like Europe/Dublin. Use the place of the event. If it is unclear, ask"`
-	Weekly   []string `json:"repeats_weekly_on,omitempty" jsonschema:"weekdays, only for an event that repeats every week. The weekday of start must be one of them"`
+	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
+	SpaceID     string   `json:"space_id" jsonschema:"from spaces_list"`
+	Title       string   `json:"title" jsonschema:"short, at most 100 bytes"`
+	Start       string   `json:"start" jsonschema:"local date and time in time_zone, like 2027-01-12T15:00. For a weekly event, the first one"`
+	End         string   `json:"end" jsonschema:"local date and time in time_zone, like 2027-01-12T16:00. If the person gave no end, ask, or use one hour after the start and say so"`
+	TimeZone    string   `json:"time_zone" jsonschema:"IANA name of the zone that start and end are in, like Europe/Dublin. Use the place of the event. If it is unclear, ask"`
+	Weekly      []string `json:"repeats_weekly_on,omitempty" jsonschema:"weekdays, only for an event that repeats every week. The weekday of start must be one of them"`
 }
 
 // event checks the input and resolves its times. A wrong time is worse than a
