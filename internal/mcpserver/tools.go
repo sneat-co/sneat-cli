@@ -18,7 +18,7 @@ const maxItems = 100
 // assistant that gave up waiting has no result to read this from.
 const forChanges = " One call takes at most 7 KB of text. If a call ends without any answer, the change may have been made: read the data first, and repeat the call only if the change is not there."
 
-const whichSpace = " If the person has several Spaces and did not say which one, ask."
+const whichSpace = " Honor explicit Personal or other Space requests. Otherwise use the Family default_space_id from spaces_list. If missing or ambiguous, ask. Never switch Spaces to bypass permissions."
 
 type spaceInput struct {
 	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
@@ -64,7 +64,8 @@ type assetSaveInput struct {
 }
 
 type spacesListOutput struct {
-	Spaces []Space `json:"spaces"`
+	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only connected Family Space. Use unless the person requested a specific Space. Permissions still apply."`
+	Spaces         []Space `json:"spaces"`
 }
 
 type listsListOutput struct {
@@ -117,7 +118,7 @@ var (
 func (s *server) addTools(m *mcp.Server) map[string]bool {
 	names := make(map[string]bool)
 	add(m, s.hosted, names, "spaces_list", "List Spaces", readOnly,
-		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here.",
+		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here."+whichSpace,
 		s.spacesList)
 	add(m, s.hosted, names, "lists_list", "List lists", readOnly,
 		"Lists the lists of a Space, such as groceries, tasks, books and films."+whichSpace,
@@ -216,8 +217,30 @@ func inputSchema[T any]() *jsonschema.Schema {
 	return schema
 }
 
+// PrioritizeSpaces returns a stable, type-based order for consent and discovery.
+// Titles are untrusted. Only a single available family is a safe default.
+func PrioritizeSpaces(spaces []Space) ([]Space, string) {
+	ordered := append([]Space{}, spaces...)
+	rank := func(s Space) int {
+		switch s.Type {
+		case "family":
+			return 0
+		case "personal", "private":
+			return 1
+		default:
+			return 2
+		}
+	}
+	slices.SortStableFunc(ordered, func(a, b Space) int { return rank(a) - rank(b) })
+	if len(ordered) > 0 && ordered[0].Type == "family" && (len(ordered) == 1 || ordered[1].Type != "family") {
+		return ordered, ordered[0].ID
+	}
+	return ordered, ""
+}
+
 func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutput, err error) {
 	out.Spaces, err = read(ctx, s, onRecord, s.api.Spaces)
+	out.Spaces, out.DefaultSpaceID = PrioritizeSpaces(out.Spaces)
 	s.rememberSpaces(out.Spaces)
 	for i := range out.Spaces {
 		out.Spaces[i].Access = s.access[out.Spaces[i].ID]
