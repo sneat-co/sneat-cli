@@ -12,14 +12,20 @@ import (
 func TestLookupEmail(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
+		uid      string
+		status   int
 		response string
 		want     string
+		wantErr  bool
 	}{
-		{"matching account", `{"users":[{"localId":"u1","email":"a@example.test"}]}`, "a@example.test"},
-		{"other account", `{"users":[{"localId":"other","email":"b@example.test"}]}`, ""},
-		{"missing account", `{"users":[]}`, ""},
-		{"ambiguous account", `{"users":[{"localId":"u1"},{"localId":"u2"}]}`, ""},
-		{"invalid response", `bad json`, ""},
+		{"matching account", "u1", 200, `{"users":[{"localId":"u1","email":"a@example.test"}]}`, "a@example.test", false},
+		{"no email", "u1", 200, `{"users":[{"localId":"u1"}]}`, "", false},
+		{"missing uid", "", 200, `{"users":[{"email":"b@example.test"}]}`, "", true},
+		{"other account", "u1", 200, `{"users":[{"localId":"other","email":"b@example.test"}]}`, "", true},
+		{"missing account", "u1", 200, `{"users":[]}`, "", true},
+		{"ambiguous account", "u1", 200, `{"users":[{"localId":"u1"},{"localId":"u2"}]}`, "", true},
+		{"invalid response", "u1", 200, `bad json`, "", true},
+		{"refused", "u1", 400, `{"error":{"message":"INVALID_ID_TOKEN"}}`, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,12 +34,13 @@ func TestLookupEmail(t *testing.T) {
 					r.URL.Query().Get("key") != "test-key" || string(body) != `{"idToken":"test-id"}` {
 					t.Error("unexpected account lookup request")
 				}
+				w.WriteHeader(tc.status)
 				_, _ = io.WriteString(w, tc.response)
 			}))
 			defer srv.Close()
 			client := newWithBases(srv.URL, srv.URL, "test-key", srv.Client())
-			got, err := client.LookupEmail(t.Context(), "test-id", "u1")
-			if got != tc.want || (err != nil) != (tc.want == "") {
+			got, err := client.LookupEmail(t.Context(), "test-id", tc.uid)
+			if got != tc.want || (err != nil) != tc.wantErr {
 				t.Fatalf("got %q, err=%v", got, err)
 			}
 		})

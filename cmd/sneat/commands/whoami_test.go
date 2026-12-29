@@ -50,25 +50,32 @@ func TestWhoami_DeviceLoginWithoutCachedEmail(t *testing.T) {
 }
 
 func TestWhoami_ProfileUnavailable(t *testing.T) {
-	for _, failure := range []string{"refresh", "lookup", "no email", "emulator"} {
+	for _, failure := range []string{"refresh", "lookup", "no email", "emulator", "expired", "invalid"} {
 		t.Run(failure, func(t *testing.T) {
 			store := &fakeStore{load: &session.Session{UID: "owner", Project: config.DefaultProject}}
 			env := testEnv(store, sneatauth.Result{})
 			env.NewAuthClient = func(config.Config) AuthClient {
-				if failure == "refresh" {
+				switch failure {
+				case "refresh":
 					return failingAuthClient{err: errors.New("private detail")}
+				case "expired":
+					return failingAuthClient{err: &sneatauth.StatusError{StatusCode: 400, Message: "TOKEN_EXPIRED"}}
 				}
-				return profileAuth{fakeAuth: fakeAuth{res: sneatauth.Result{IDToken: "current"}}, lookup: func(_, _ string) (string, error) {
-					if failure == "lookup" {
+				lookup := func(_, _ string) (string, error) {
+					switch failure {
+					case "lookup":
 						return "", errors.New("private detail")
+					case "invalid":
+						return "", &sneatauth.StatusError{StatusCode: 400, Message: "INVALID_ID_TOKEN"}
 					}
 					return "", nil
-				}}
+				}
+				return profileAuth{fakeAuth: fakeAuth{res: sneatauth.Result{IDToken: "current"}}, lookup: lookup}
 			}
 			args := []string{"whoami"}
 			if failure == "emulator" {
 				args = append(args, "--emulator")
-				env.NewAuthClient = func(config.Config) AuthClient { t.Fatal("unexpected auth call"); return nil }
+				env.NewAuthClient = nil
 			}
 			root := Root(env)
 			root.AddCommand(Whoami(env))
@@ -79,6 +86,9 @@ func TestWhoami_ProfileUnavailable(t *testing.T) {
 			if err == nil || strings.Contains(err.Error(), "private detail") || out.Len() != 0 {
 				t.Fatalf("expected a safe error and no output, got %v and %q", err, out.String())
 			}
+			if strings.Contains(err.Error(), "auth login") != (failure == "expired" || failure == "invalid") {
+				t.Fatalf("unexpected sign-in advice: %v", err)
+			}
 		})
 	}
 }
@@ -86,6 +96,7 @@ func TestWhoami_ProfileUnavailable(t *testing.T) {
 func TestWhoami_PrintsSession(t *testing.T) {
 	store := &fakeStore{load: &session.Session{UID: "u1", Email: "a@b.c", Project: "sneat-eur3-1"}}
 	env := testEnv(store, sneatauth.Result{})
+	env.NewAuthClient = nil // cached email must work offline
 	root := Root(env)
 	root.AddCommand(Whoami(env))
 	var buf bytes.Buffer

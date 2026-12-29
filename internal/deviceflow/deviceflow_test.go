@@ -44,6 +44,7 @@ func (s *memoryStore) Clear() error { s.value, s.has = session.Session{}, false;
 
 func TestRun_ExchangesAndValidatesAudience(t *testing.T) {
 	var gotFirebaseToken string
+	store := &memoryStore{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -74,9 +75,9 @@ func TestRun_ExchangesAndValidatesAudience(t *testing.T) {
 		OpenBrowser: func(string) error { return nil },
 		Exchange: exchangeFunc(func(_ context.Context, token string) (sneatauth.Result, error) {
 			gotFirebaseToken = token
-			return sneatauth.Result{IDToken: "firebase-id", RefreshToken: "firebase-refresh", UID: "user-1", ExpiresIn: time.Hour}, nil
+			return sneatauth.Result{IDToken: "firebase-id", RefreshToken: "firebase-refresh", ExpiresIn: time.Hour}, nil
 		}),
-		Store: &memoryStore{}, Project: "sneat-eur3-1",
+		Store: store, Project: "sneat-eur3-1",
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -88,6 +89,9 @@ func TestRun_ExchangesAndValidatesAudience(t *testing.T) {
 	}
 	if gotFirebaseToken != "custom-token" || result.RefreshToken != "firebase-refresh" {
 		t.Fatalf("unexpected exchange result: token=%q result=%+v", gotFirebaseToken, result)
+	}
+	if result.UID != "user-1" || store.value.UID != "user-1" || store.value.Email != "" {
+		t.Fatal("expected the verified subject to identify the session without a cached email")
 	}
 	if strings.Contains(output.String(), "custom-token") || strings.Contains(errorOutput.String(), "custom-token") {
 		t.Fatalf("custom token leaked to output")

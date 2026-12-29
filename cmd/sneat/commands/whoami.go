@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sneat-co/sneat-cli/internal/sneatauth"
 	"github.com/sneat-co/sneat-cli/internal/tokensrc"
 	"github.com/spf13/cobra"
 )
@@ -35,8 +36,7 @@ func Whoami(env Env) *cobra.Command {
 	}
 }
 
-// Device sign-in can omit the email. Resolve it on demand, without writing
-// profile data back over a session that may have changed during the lookup.
+// Device sign-in can omit the email. Look it up on demand without caching it.
 func lookupSessionEmail(cmd *cobra.Command, env Env, uid string) (string, error) {
 	cfg := configFromCmd(cmd, env.Getenv)
 	// A stored session has no emulator binding. Never send it to an override.
@@ -48,14 +48,23 @@ func lookupSessionEmail(cmd *cobra.Command, env Env, uid string) (string, error)
 	auth := env.NewAuthClient(cfg)
 	token, err := tokensrc.New(ctx, env.Store, auth, env.Now).Token()
 	if err != nil {
-		return "", errors.New("could not renew the sign-in for account lookup. Run 'sneat auth login' to sign in again")
+		return "", accountLookupError(err)
 	}
 	email, err := auth.LookupEmail(ctx, token.AccessToken, uid)
 	if err != nil {
-		return "", errors.New("could not confirm the signed-in account. Try 'sneat whoami' again")
+		return "", accountLookupError(err)
 	}
 	if strings.TrimSpace(email) == "" {
 		return "", errors.New("the signed-in account has no email address")
 	}
 	return strings.TrimSpace(email), nil
+}
+
+// Keep raw provider and transport errors out of the terminal.
+func accountLookupError(err error) error {
+	if status, ok := errors.AsType[*sneatauth.StatusError](err); ok &&
+		(status.SignInEnded() || status.Message == "INVALID_ID_TOKEN") {
+		return errors.New("sign-in is no longer valid. Run 'sneat auth login' to sign in again")
+	}
+	return errors.New("could not confirm the signed-in account. Try 'sneat whoami' again")
 }
