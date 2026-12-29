@@ -23,7 +23,7 @@ var weekdays = map[string]time.Weekday{
 }
 
 type eventCreateInput struct {
-	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh UUID for each new action. Reuse it for retries of that same action only."`
+	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
 	SpaceID     string   `json:"space_id" jsonschema:"from spaces_list"`
 	Title       string   `json:"title" jsonschema:"short, at most 100 bytes"`
 	Start       string   `json:"start" jsonschema:"local date and time in time_zone, like 2027-01-12T15:00. For a weekly event, the first one"`

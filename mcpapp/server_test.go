@@ -237,12 +237,17 @@ func TestUnavailable(t *testing.T) {
 	spaces := c.Spaces
 	c.Spaces = func(context.Context, string) ([]Space, error) { return nil, errInvalid }
 	requestTo(t, c, "/mcp/grants", "browser", request{}, 200)
+	if got := requestTo(t, c, "/mcp/grants", "browser", request{}, 200); !strings.Contains(got, `"spaces":[]`) || !strings.Contains(got, id) {
+		t.Fatal("owner cannot disconnect during membership outage")
+	}
 	requestTo(t, c, "/mcp/grants", "browser", request{Query: query().Encode()}, 503)
 	requestTo(t, c, "/mcp", token, rpc("spaces_list", "{}"), 503)
 	c.Spaces = spaces
 	requestTo(t, c, "/mcp/revoke", "", url.Values{"token": {"malformed"}}, 200)
 	v := consent(t, c)
 	c.Store = GrantStore{DB: unavailable{}}
+	requestTo(t, c, "/mcp/disconnect", "browser", request{ID: "bad"}, 400)
+	requestTo(t, c, "/mcp/disconnect", "browser", request{ID: id}, 503)
 	requestTo(t, c, "/mcp/token", "", v, 503)
 	requestTo(t, c, "/mcp", token, rpc("spaces_list", "{}"), 503)
 	requestTo(t, c, "/mcp/revoke", "", url.Values{"token": {token}}, 503)

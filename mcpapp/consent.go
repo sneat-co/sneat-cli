@@ -53,13 +53,22 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/mcp/disconnect" {
-		if !validID.MatchString(in.ID) || c.Store.Update(ctx, in.ID, func(g *Grant) error {
+		if !validID.MatchString(in.ID) {
+			reject(w, 400, "invalid_id")
+			return
+		}
+		err = c.Store.Update(ctx, in.ID, func(g *Grant) error {
 			if g.Owner != uid {
 				return errInvalid
 			}
 			g.Revoked = true
 			return nil
-		}) != nil {
+		})
+		if unavailableGrant(err) {
+			reject(w, 503, "temporarily_unavailable")
+			return
+		}
+		if err != nil {
 			reject(w, 400, "disconnect_failed")
 			return
 		}
@@ -70,6 +79,9 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	if err != nil && (r.URL.Path != "/mcp/grants" || in.Query != "") {
 		reject(w, 503, "temporarily_unavailable")
 		return
+	}
+	if spaces == nil || err != nil {
+		spaces = []Space{}
 	}
 	if r.URL.Path == "/mcp/grants" && in.Query == "" {
 		if in.Cursor != "" && !validID.MatchString(in.Cursor) {
@@ -89,10 +101,11 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 		reject(w, 400, "invalid_authorization_request")
 		return
 	}
+	offline := slices.Contains(strings.Fields(v.Get("scope")), "offline_access")
 	write := slices.Contains(strings.Fields(v.Get("scope")), writeScope)
 	if r.URL.Path == "/mcp/grants" {
 		deny := url.Values{"error": {"access_denied"}, "state": {v.Get("state")}, "iss": {Issuer}}
-		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write})
+		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline})
 		return
 	}
 	if len(in.Spaces) < 1 || len(in.Spaces) > 100 {
@@ -113,6 +126,9 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	id := rand.Text()
 	code, hash := issue("c", id)
 	g := Grant{Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"), Scope: v.Get("scope"), Resource: Resource, Spaces: in.Spaces, Created: now, Expires: now.Add(30 * 24 * time.Hour), CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge")}
+	if !offline {
+		g.Expires = now.Add(15 * time.Minute)
+	}
 	if c.Store.Create(ctx, id, g) != nil {
 		reject(w, 503, "temporarily_unavailable")
 		return

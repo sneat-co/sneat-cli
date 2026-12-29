@@ -116,7 +116,12 @@
     function button(parent, text, action) {
       const b = node("button", parent, text);
       b.onclick = async () => {
+        if (signin.disabled) return;
         signin.disabled = true;
+        const frozen = [
+          ...rows.querySelectorAll("button:enabled, select:enabled"),
+        ].filter((control) => control !== b);
+        frozen.forEach((control) => (control.disabled = true));
         b.disabled = true;
         status.textContent = "";
         try {
@@ -126,7 +131,10 @@
             "Could not complete the request. Check your connections before trying again.";
           b.disabled = false;
         } finally {
-          signin.disabled = false;
+          if (!connecting || !b.disabled) {
+            frozen.forEach((control) => (control.disabled = false));
+            signin.disabled = false;
+          }
         }
       };
       return b;
@@ -152,7 +160,9 @@
       if (connecting) {
         el("heading").textContent = "Connect " + data.client;
         el("intro").textContent =
-          "Choose up to 100 Spaces for 30 days. Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
+          "Choose up to 100 Spaces for up to " +
+          (data.offline ? "30 days" : "15 minutes") +
+          ". Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
         const selected = new Map();
         for (const s of data.spaces) {
           const row = node("label", rows);
