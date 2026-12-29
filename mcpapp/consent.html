@@ -151,7 +151,7 @@
       if (!result.ok) throw Error();
       return result.json();
     }
-    function name(s) {
+    function labelFor(s) {
       const kind = s.type === "family" ? "Family"
         : s.type === "personal" || s.type === "private" ? "Personal"
         : s.type || "Space";
@@ -159,6 +159,15 @@
     }
     async function load(cursor = "") {
       const data = await post("grants", { query, cursor });
+      const counts = new Map();
+      for (const s of data.spaces) {
+        const label = labelFor(s);
+        counts.set(label, (counts.get(label) || 0) + 1);
+      }
+      const name = (s) => {
+        const label = labelFor(s);
+        return counts.get(label) > 1 ? label + " · " + s.space_id.slice(-6) : label;
+      };
       if (!cursor) rows.replaceChildren();
       if (connecting) {
         el("heading").textContent = "Connect " + data.client;
@@ -168,13 +177,14 @@
           ". Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
         const selected = new Map();
         const guidance = node("p", rows);
+        guidance.setAttribute("role", "status");
         const updateDefault = () => {
           const families = data.spaces.filter(
             (s) => s.type === "family" && selected.has(s.space_id),
           );
           guidance.textContent = families.length === 1
-            ? "Default for chat: " + name(families[0]) +
-              ". Ask for Personal or another Space by name to use it instead."
+            ? name(families[0]) + " is the default for chat." +
+              (selected.size > 1 ? " Name another connected Space to use it instead." : "")
             : families.length > 1
               ? "Several Family Spaces selected. Your assistant will ask which one to use."
               : "Connect one Family Space to use it by default. You can also choose Personal or another Space.";
