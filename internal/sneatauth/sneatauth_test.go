@@ -2,11 +2,43 @@ package sneatauth
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestLookupEmail(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		response string
+		want     string
+	}{
+		{"matching account", `{"users":[{"localId":"u1","email":"a@example.test"}]}`, "a@example.test"},
+		{"other account", `{"users":[{"localId":"other","email":"b@example.test"}]}`, ""},
+		{"missing account", `{"users":[]}`, ""},
+		{"ambiguous account", `{"users":[{"localId":"u1"},{"localId":"u2"}]}`, ""},
+		{"invalid response", `bad json`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || r.Method != http.MethodPost || r.URL.Path != "/accounts:lookup" ||
+					r.URL.Query().Get("key") != "test-key" || string(body) != `{"idToken":"test-id"}` {
+					t.Error("unexpected account lookup request")
+				}
+				_, _ = io.WriteString(w, tc.response)
+			}))
+			defer srv.Close()
+			client := newWithBases(srv.URL, srv.URL, "test-key", srv.Client())
+			got, err := client.LookupEmail(t.Context(), "test-id", "u1")
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Fatalf("got %q, err=%v", got, err)
+			}
+		})
+	}
+}
 
 func TestSignInWithPassword_OK(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

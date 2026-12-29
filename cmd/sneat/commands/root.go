@@ -27,6 +27,7 @@ type SessionStore interface {
 type AuthClient interface {
 	SignInWithPassword(ctx context.Context, email, password string) (sneatauth.Result, error)
 	Refresh(ctx context.Context, refreshToken string) (sneatauth.Result, error)
+	LookupEmail(ctx context.Context, idToken, uid string) (string, error)
 }
 
 // BrowserFlow runs one interactive browser sign-in.

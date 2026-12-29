@@ -66,6 +66,9 @@ func (f fakeAuth) SignInWithPassword(_ context.Context, _, _ string) (sneatauth.
 func (f fakeAuth) Refresh(_ context.Context, _ string) (sneatauth.Result, error) {
 	return f.res, nil
 }
+func (f fakeAuth) LookupEmail(context.Context, string, string) (string, error) {
+	return f.res.Email, nil
+}
 
 func testEnv(store SessionStore, res sneatauth.Result) Env {
 	return Env{
