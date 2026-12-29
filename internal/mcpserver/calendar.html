@@ -425,6 +425,7 @@
                 to: shift(from, 6),
                 time_zone: zone(),
               };
+        const restoreAfterLoad = root.contains(document.activeElement);
         busy = true;
         message = "";
         render();
@@ -456,6 +457,14 @@
         } finally {
           busy = false;
           render();
+          if (
+            restoreAfterLoad &&
+            document.hasFocus() &&
+            document.activeElement === document.body
+          )
+            root
+              .querySelector(picked ? "button" : "[aria-pressed=true]")
+              ?.focus({ preventScroll: true });
         }
       }
       function selectDay(d) {
@@ -599,7 +608,8 @@
           foot.append(btn("View week", () => loadDay(focusDay), "primary"));
         if (e.link?.startsWith("https://sneat.app/space/"))
           foot.append(btn("Open in Sneat ↗", () => openEvent(e.link)));
-        if (caps.message) foot.append(btn("Plan another event", compose));
+        if (page.access === "read") foot.append(el("small", "", "Read only"));
+        else if (caps.message) foot.append(btn("Plan another event", compose));
         root.append(foot);
       }
       function agenda() {
@@ -722,7 +732,9 @@
         const foot = el("footer");
         if (page.next_cursor)
           foot.append(btn("Load more events", () => loadDay(focusDay, true)));
-        if (caps.message) foot.append(btn("+ Plan event", compose, "primary"));
+        if (page.access === "read") foot.append(el("small", "", "Read only"));
+        else if (caps.message)
+          foot.append(btn("+ Plan event", compose, "primary"));
         foot.append(
           el(
             "small",

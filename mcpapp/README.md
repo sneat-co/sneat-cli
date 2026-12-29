@@ -14,7 +14,8 @@ connection can be revoked independently in **Connected assistants**.
 - ChatGPT and Claude have fixed public client IDs and exact HTTPS callbacks.
   The authorization code lasts five minutes and uses S256 PKCE. Access lasts
   at most 15 minutes. Refresh requires offline_access and rotates both opaque proofs. A reused code with valid PKCE or replay of the previous refresh proof revokes the grant. After a lost exchange response, reconnect instead of retrying.
-  A connection ends 30 days after consent or immediately on revocation.
+  With offline access, consent lasts up to 30 days. Without it, consent ends
+  after 15 minutes. Revocation takes effect immediately in either case.
 - The assistant supplies a new UUID for each intentional change. Retries reuse
   that UUID across instances and use the product's existing request receipts.
   Calendar drafts go back to chat for review before any write.

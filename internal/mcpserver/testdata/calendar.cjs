@@ -96,19 +96,15 @@ async function run(browser, width) {
     .waitFor({ timeout: 4000 });
   assert(await f.locator("body").evaluate((e) => e.scrollWidth <= innerWidth));
   if (process.env.PREVIEW_DIR)
-    await f
-      .locator("main")
-      .screenshot({
-        path: path.join(process.env.PREVIEW_DIR, "week-" + width + ".png"),
-      });
+    await f.locator("main").screenshot({
+      path: path.join(process.env.PREVIEW_DIR, "week-" + width + ".png"),
+    });
   await click(/Swim practice/);
   await f.getByText("Part of a repeating event").waitFor();
   if (process.env.PREVIEW_DIR)
-    await f
-      .locator("main")
-      .screenshot({
-        path: path.join(process.env.PREVIEW_DIR, "detail-" + width + ".png"),
-      });
+    await f.locator("main").screenshot({
+      path: path.join(process.env.PREVIEW_DIR, "detail-" + width + ".png"),
+    });
   await click("Open in Sneat");
   await click("‹ Week");
   await click(/Fri 1 Jan/);
@@ -118,8 +114,13 @@ async function run(browser, width) {
   await f.getByLabel("Event title").fill("Picnic");
   await click("Review in chat");
   await f.getByText(/Draft sent/).waitFor();
-  await click("Next week");
+  await f.getByRole("button", { name: "Next week" }).press("Enter");
   await f.getByText("No events scheduled.").waitFor();
+  assert(
+    await f
+      .locator("[aria-pressed=true]")
+      .evaluate((e) => e === document.activeElement),
+  );
   await page.evaluate(
     (sample) =>
       show({
@@ -132,6 +133,16 @@ async function run(browser, width) {
   await f.getByText("Every Wed, Fri").waitFor();
   await click("View week");
   await f.getByText("No events scheduled.").waitFor();
+  await page.evaluate(() =>
+    show({
+      time_zone: "Europe/Dublin",
+      events: [],
+      unreadable: [],
+      access: "read",
+    }),
+  );
+  await f.getByText("Read only").waitFor({ timeout: 3000 });
+  assert.equal(await f.getByRole("button", { name: /Plan event/ }).count(), 0);
   const calls = await page.evaluate(() => sent);
   assert(
     calls.some(

@@ -144,6 +144,7 @@ type UnreadableEvent struct {
 
 // EventsPage is one page of events, ordered by start.
 type EventsPage struct {
+	Access     string            `json:"access,omitempty" jsonschema:"Hosted permission for the displayed Space."`
 	TimeZone   string            `json:"time_zone" jsonschema:"the zone that the days and times are in"`
 	Events     []Event           `json:"events"`
 	Unreadable []UnreadableEvent `json:"unreadable" jsonschema:"events that are stored but have no usable time. Mention them"`
