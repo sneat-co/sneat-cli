@@ -84,8 +84,8 @@ func TestToolsMatchTheContract(t *testing.T) {
 		if tool.OutputSchema == nil || tool.Title == "" || tool.Description == "" {
 			t.Errorf("%s has no output schema, title or description", tool.Name)
 		}
-		if tool.Name != "spaces_list" && !strings.Contains(tool.Description, "which one, ask") {
-			t.Errorf("%s does not say to ask which Space is meant", tool.Name)
+		if !strings.Contains(tool.Description, "default_space_id") || !strings.Contains(tool.Description, "Personal") || !strings.Contains(tool.Description, "ask") {
+			t.Errorf("%s does not describe Family selection and explicit overrides", tool.Name)
 		}
 		if changes := want.hints != "read-only"; changes != strings.Contains(tool.Description, "read the data first, and repeat the call only if the change is not there") {
 			t.Errorf("%s: a change must say what to do without an answer, and a read must not", tool.Name)
@@ -468,5 +468,40 @@ func TestDefaults(t *testing.T) {
 	}
 	if text, isError := call(t, session, "spaces_list", nil); isError || !strings.Contains(text, `"link":"https://sneat.app/space/family/f1"`) {
 		t.Error(text)
+	}
+}
+
+func TestFamilyPriority(t *testing.T) {
+	group := Space{ID: "g", Title: "Family", Type: "group"}
+	personal := Space{ID: "p", Type: "personal"}
+	family := Space{ID: "f", Type: "family", Title: "Personal"}
+	second := Space{ID: "other", Type: "family"}
+	for _, tc := range []struct {
+		in    []Space
+		order []string
+		want  string
+	}{
+		{[]Space{group, personal, family}, []string{"f", "p", "g"}, "f"},
+		{[]Space{personal, family, group, second}, []string{"f", "other", "p", "g"}, ""},
+		{[]Space{group, personal}, []string{"p", "g"}, ""},
+		{[]Space{group, {ID: "legacy", Type: "private"}}, []string{"legacy", "g"}, ""},
+		{nil, nil, ""},
+	} {
+		api := newFakeAPI()
+		api.spaces = tc.in
+		session, _ := connect(t, Options{API: api, KnownSpaces: []Space{{ID: "f", Access: "read"}, {ID: "p", Access: "write"}}})
+		text, failed := call(t, session, "spaces_list", map[string]any{})
+		var out struct {
+			Spaces  []Space `json:"spaces"`
+			Default string  `json:"default_space_id"`
+		}
+		if failed || json.Unmarshal([]byte(text), &out) != nil || out.Default != tc.want || len(out.Spaces) != len(tc.order) {
+			t.Fatal(text)
+		}
+		for i, sp := range out.Spaces {
+			if sp.ID != tc.order[i] || sp.ID == "f" && sp.Access != "read" {
+				t.Fatal(text)
+			}
+		}
 	}
 }

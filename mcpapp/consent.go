@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sneat-co/sneat-cli/internal/mcpserver"
 )
 
 //go:embed consent.html
@@ -106,6 +108,7 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	write := slices.Contains(strings.Fields(v.Get("scope")), writeScope)
 	if r.URL.Path == "/mcp/grants" {
 		deny := url.Values{"error": {"access_denied"}, "state": {v.Get("state")}, "iss": {Issuer}}
+		spaces, _ = mcpserver.PrioritizeSpaces(spaces)
 		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline})
 		return
 	}
