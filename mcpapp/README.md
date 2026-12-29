@@ -8,6 +8,10 @@ connection can be revoked independently in **Connected assistants**.
   MCP requests require OAuth, including initialization and listing tools. The request origin is checked at the host.
 - Consent and connection management run on `https://auth.sneat.co/mcp`.
   Google account selection is explicit. Every Space starts unselected.
+  Family and Personal appear first. One connected Family Space is the
+  default for chat. Explicit requests take priority. Multiple or missing
+  Family Spaces require clarification for an unqualified request.
+  Tools still require the selected Space ID and enforce its permissions.
   Read includes notes. Write covers the existing list, calendar and asset tools.
   Each call intersects consent with current active membership. The product
   services enforce their own access checks.

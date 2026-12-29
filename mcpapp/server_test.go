@@ -75,6 +75,9 @@ func requestTo(t *testing.T, c Config, path, token string, body any, code int) s
 	if w.Code != code {
 		t.Fatalf("%s: got %d want %d: %.300s", path, w.Code, code, w.Body.String())
 	}
+	if path == "/mcp" && code == 401 && w.Header().Get("WWW-Authenticate") != authChallenge {
+		t.Fatal("missing MCP authorization challenge")
+	}
 	return w.Body.String()
 }
 
@@ -335,5 +338,19 @@ func TestHostedWrites(t *testing.T) {
 		if calls != 1 || !strings.Contains(got, "structuredContent") || strings.Contains(got, `"isError":true`) {
 			t.Fatalf("%s: %d calls, %.300s", op.path, calls, got)
 		}
+	}
+}
+
+func TestConsentOrder(t *testing.T) {
+	c := fixture()
+	c.Spaces = func(context.Context, string) ([]Space, error) {
+		return []Space{{ID: "g", Type: "group", Title: "Family"}, {ID: "p", Type: "personal"}, {ID: "f", Type: "family"}}, nil
+	}
+	raw := requestTo(t, c, "/mcp/grants", "browser", request{Query: query().Encode()}, 200)
+	var body struct {
+		Spaces []Space `json:"spaces"`
+	}
+	if json.Unmarshal([]byte(raw), &body) != nil || len(body.Spaces) != 3 || body.Spaces[0].ID != "f" || body.Spaces[1].ID != "p" || body.Spaces[2].ID != "g" {
+		t.Fatal(raw)
 	}
 }
