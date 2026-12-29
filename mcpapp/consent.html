@@ -186,8 +186,7 @@
         approve.disabled = true;
         button(rows, "Cancel", () => {
           if (approve.getAttribute("aria-busy") === "true") return;
-          rows.replaceChildren();
-          status.textContent = "No access granted. You can close this tab.";
+          location.replace(data.cancel);
         });
       } else {
         el("intro").textContent =
@@ -195,7 +194,11 @@
         const names = new Map(data.spaces.map((s) => [s.space_id, name(s)]));
         const connections = data.connections || [];
         if (!connections.length && !cursor)
-          node("p", rows, "No connected assistants.");
+          node(
+            "p",
+            rows,
+            "No connected assistants. To get started, add https://mcp.sneat.app/mcp as an OAuth connection in your assistant.",
+          );
         for (const c of connections) {
           const row = node("article", rows),
             expired = new Date(c.expires) <= new Date();

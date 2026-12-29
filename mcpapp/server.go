@@ -63,7 +63,7 @@ func reject(w http.ResponseWriter, status int, code string) {
 func (c Config) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", "strict-origin")
 	path := r.URL.Path
 	host := "auth.sneat.co"
 	if path == "/mcp" || strings.HasPrefix(path, "/.well-known/oauth-protected-resource") {
@@ -107,18 +107,18 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 		reject(w, 403, "invalid_origin")
 		return
 	}
-	if len(r.Header.Values("Authorization")) == 0 {
-		serveSession(w, r, nil, nil)
-		return
-	}
 	id, proof := splitToken(bearer(r), "a")
 	if id == "" {
-		challenge(w)
+		challenge(w, r)
 		return
 	}
 	grant, err := c.Store.Get(r.Context(), id)
+	if unavailableGrant(err) {
+		reject(w, 503, "temporarily_unavailable")
+		return
+	}
 	if err != nil || !grant.active(time.Now()) || !matches(proof, grant.AccessHash) || !time.Now().Before(grant.AccessUntil) {
-		challenge(w)
+		challenge(w, r)
 		return
 	}
 	spaces, err := c.Spaces(r.Context(), grant.Owner)
@@ -139,27 +139,25 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 	serveSession(w, r, transport, selected)
 }
 
-const authChallenge = `Bearer resource_metadata="` + metadata + `", scope="sneat:spaces:read sneat:spaces:write offline_access"`
+const authChallenge = `Bearer resource_metadata="` + metadata + `", scope="sneat:spaces:read sneat:spaces:write offline_access", error="invalid_token", error_description="Connect Sneat to continue"`
 
 func serveSession(w http.ResponseWriter, r *http.Request, transport *localTransport, selected []Space) {
 	client := sneatapi.New("https://sneat.invalid/v0/", nil, &http.Client{Transport: transport})
 	server := mcpserver.New(mcpserver.Options{API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected, SignInHelp: "Reconnect Sneat from the assistant's settings."})
-	if transport == nil {
-		server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
-			return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-				if method == "tools/call" {
-					return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Connect Sneat and choose the Spaces to share."}}, Meta: mcp.Meta{"mcp/www_authenticate": []string{authChallenge}}}, nil
-				}
-				return next(ctx, method, req)
-			}
-		})
-	}
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10})
 	h.ServeHTTP(w, r)
 }
 
-func challenge(w http.ResponseWriter) {
+func challenge(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("WWW-Authenticate", authChallenge)
+	var rpc struct {
+		Method string
+		ID     json.RawMessage
+	}
+	if json.NewDecoder(r.Body).Decode(&rpc) == nil && rpc.Method == "tools/call" && len(rpc.ID) > 0 {
+		reply(w, 401, map[string]any{"jsonrpc": "2.0", "id": rpc.ID, "result": mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "Connect Sneat and choose the Spaces to share."}}, Meta: mcp.Meta{"mcp/www_authenticate": []string{authChallenge}}}})
+		return
+	}
 	reject(w, 401, "invalid_token")
 }
 

@@ -7,26 +7,14 @@
     <style>
       :root {
         color-scheme: light dark;
-        --ink: #172a2c;
-        --soft: #607274;
-        --line: #e1e9e9;
-        --sheet: #f4f8f7;
-        --teal: #08685d;
-        --tint: #d9f4e8;
-        --accent: #bb5630;
-        --paper: #fff;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --ink: #edf5f6;
-          --soft: #a5bcbc;
-          --line: #314346;
-          --sheet: #1e3032;
-          --teal: #83e5c4;
-          --tint: #224840;
-          --accent: #ffac82;
-          --paper: #152225;
-        }
+        --ink: light-dark(#172a2c, #edf5f6);
+        --soft: light-dark(#607274, #a5bcbc);
+        --line: light-dark(#e1e9e9, #314346);
+        --sheet: light-dark(#f4f8f7, #1e3032);
+        --teal: light-dark(#08685d, #83e5c4);
+        --tint: light-dark(#d9f4e8, #224840);
+        --accent: light-dark(#bb5630, #ffac82);
+        --paper: light-dark(#fff, #152225);
       }
       * {
         box-sizing: border-box;
@@ -743,15 +731,21 @@
               ? "Loading…"
               : page.next_cursor
                 ? "Partial results"
-                : events.length + " scheduled",
+                : events.filter((e) => e.status !== "cancelled").length +
+                  " scheduled",
           ),
         );
         root.append(foot);
       }
       function render() {
+        const restore = root.contains(document.activeElement);
         root.replaceChildren();
         if (picked) detail();
         else if (page?.events) agenda();
+        if (restore)
+          root
+            .querySelector(picked ? "button" : "[aria-pressed=true]")
+            ?.focus({ preventScroll: true });
         if (message) {
           const p = el("p", "warn", message);
           p.role = "status";

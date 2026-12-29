@@ -31,14 +31,14 @@ type listGetInput struct {
 }
 
 type listItemsAddInput struct {
-	OperationID string        `json:"operation_id,omitempty" jsonschema:"Generate a fresh UUID for each new action. Reuse it for retries of that same action only."`
+	OperationID string        `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
 	SpaceID     string        `json:"space_id" jsonschema:"from spaces_list"`
 	ListID      string        `json:"list_id" jsonschema:"from lists_list"`
 	Items       []NewListItem `json:"items" jsonschema:"at most 100"`
 }
 
 type listItemsSetDoneInput struct {
-	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh UUID for each new action. Reuse it for retries of that same action only."`
+	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
 	SpaceID     string   `json:"space_id" jsonschema:"from spaces_list"`
 	ListID      string   `json:"list_id" jsonschema:"from lists_list"`
 	ItemIDs     []string `json:"item_ids" jsonschema:"item_id values from list_get, at most 100"`
@@ -56,7 +56,7 @@ type assetGetInput struct {
 }
 
 type assetSaveInput struct {
-	OperationID string `json:"operation_id,omitempty" jsonschema:"Generate a fresh UUID for each new action. Reuse it for retries of that same action only."`
+	OperationID string `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
 	SpaceID     string `json:"space_id" jsonschema:"from spaces_list"`
 	AssetID     string `json:"asset_id,omitempty" jsonschema:"the asset to change. Leave it out to add a new one"`
 	Revision    string `json:"revision,omitempty" jsonschema:"from asset_get, needed to change an asset"`

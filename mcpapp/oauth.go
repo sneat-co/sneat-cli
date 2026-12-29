@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/dal-go/record"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -25,12 +26,12 @@ type Store interface {
 }
 
 type Grant struct {
-	Owner                                        string
-	Client, Redirect, Scope, Resource            string
-	Created, Expires, CodeUntil, AccessUntil     time.Time
-	CodeHash, Challenge, AccessHash, RefreshHash string
-	Revoked                                      bool
-	Spaces                                       map[string]string
+	Owner                                                             string
+	Client, Redirect, Scope, Resource                                 string
+	Created, Expires, CodeUntil, AccessUntil                          time.Time
+	CodeHash, Challenge, AccessHash, RefreshHash, PreviousRefreshHash string
+	Revoked                                                           bool
+	Spaces                                                            map[string]string
 }
 
 func (g Grant) active(now time.Time) bool {
@@ -129,6 +130,17 @@ func splitToken(raw, kind string) (string, string) {
 	return id, proof
 }
 
+func unavailableGrant(err error) bool {
+	return err != nil && !errors.Is(err, errInvalid) && !record.IsNotFound(err)
+}
+
+func sameScopes(a, b string) bool {
+	x, y := strings.Fields(a), strings.Fields(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
+}
+
 func (c Config) token(w http.ResponseWriter, r *http.Request) {
 	if r.ParseForm() != nil || !unique(r.PostForm) {
 		reject(w, 400, "invalid_request")
@@ -136,7 +148,7 @@ func (c Config) token(w http.ResponseWriter, r *http.Request) {
 	}
 	v := r.PostForm
 	if r.URL.Path == "/mcp/revoke" {
-		if err := c.revoke(r.Context(), v); err != nil && !errors.Is(err, errInvalid) {
+		if err := c.revoke(r.Context(), v); unavailableGrant(err) {
 			reject(w, 503, "temporarily_unavailable")
 			return
 		}
@@ -152,7 +164,7 @@ func (c Config) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, proof := splitToken(raw, kind)
-	if id == "" || v.Get("resource") != Resource {
+	if id == "" || (kind == "c" || v.Has("resource")) && v.Get("resource") != Resource {
 		reject(w, 400, "invalid_grant")
 		return
 	}
@@ -161,29 +173,50 @@ func (c Config) token(w http.ResponseWriter, r *http.Request) {
 	var scope string
 	var lifetime int
 	err := c.Store.Update(r.Context(), id, func(g *Grant) error {
+		lifetime = 0
 		now := time.Now().UTC()
-		if !g.active(now) || g.Client != v.Get("client_id") || v.Get("scope") != "" && v.Get("scope") != g.Scope {
+		if !g.active(now) || g.Client != v.Get("client_id") || v.Get("scope") != "" && !sameScopes(v.Get("scope"), g.Scope) {
 			return errInvalid
 		}
 		if kind == "c" {
 			pkce := v.Get("code_verifier")
-			if !matches(proof, g.CodeHash) || !now.Before(g.CodeUntil) || g.Redirect != v.Get("redirect_uri") || !verifier.MatchString(pkce) || !matches(pkce, g.Challenge) {
+			if !matches(proof, g.CodeHash) || g.Redirect != v.Get("redirect_uri") || !verifier.MatchString(pkce) || !matches(pkce, g.Challenge) {
 				return errInvalid
 			}
-			g.CodeHash, g.Challenge = "", ""
+			if g.AccessHash != "" {
+				g.Revoked = true
+				return nil
+			}
+			if !now.Before(g.CodeUntil) {
+				return errInvalid
+			}
+		} else if matches(proof, g.PreviousRefreshHash) {
+			g.Revoked = true
+			return nil
 		} else if !matches(proof, g.RefreshHash) {
 			return errInvalid
 		}
 		lifetime = min(900, int(g.Expires.Sub(now).Seconds()))
 		g.AccessUntil = now.Add(time.Duration(lifetime) * time.Second)
-		g.AccessHash, g.RefreshHash, scope = accessHash, refreshHash, g.Scope
+		g.AccessHash, scope = accessHash, g.Scope
+		if slices.Contains(strings.Fields(scope), "offline_access") {
+			g.PreviousRefreshHash, g.RefreshHash = g.RefreshHash, refreshHash
+		}
 		return nil
 	})
-	if err != nil {
+	if unavailableGrant(err) {
+		reject(w, 503, "temporarily_unavailable")
+		return
+	}
+	if err != nil || lifetime == 0 {
 		reject(w, 400, "invalid_grant")
 		return
 	}
-	reply(w, 200, map[string]any{"token_type": "Bearer", "access_token": access, "refresh_token": refresh, "expires_in": lifetime, "scope": scope, "resource": Resource})
+	out := map[string]any{"token_type": "Bearer", "access_token": access, "expires_in": lifetime, "scope": scope, "resource": Resource}
+	if slices.Contains(strings.Fields(scope), "offline_access") {
+		out["refresh_token"] = refresh
+	}
+	reply(w, 200, out)
 }
 
 func (c Config) revoke(ctx context.Context, v url.Values) error {

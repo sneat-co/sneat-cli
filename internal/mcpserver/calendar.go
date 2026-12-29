@@ -30,8 +30,8 @@ func registerCalendar(m *mcp.Server) {
 			URI: calendarURI, MIMEType: appMIME, Text: calendarView,
 			Meta: mcp.Meta{"ui": map[string]any{
 				"prefersBorder": true,
-				"csp":           map[string]any{"connectDomains": []string{}, "resourceDomains": []string{}, "redirectDomains": []string{"https://sneat.app"}},
-			}},
+				"csp":           map[string]any{"connectDomains": []string{}, "resourceDomains": []string{}},
+			}, "openai/widgetCSP": map[string]any{"connect_domains": []string{}, "resource_domains": []string{}, "redirect_domains": []string{"https://sneat.app"}}},
 		}}}, nil
 	})
 }

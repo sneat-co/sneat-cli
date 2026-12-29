@@ -67,7 +67,7 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spaces, err := c.Spaces(ctx, uid)
-	if err != nil {
+	if err != nil && (r.URL.Path != "/mcp/grants" || in.Query != "") {
 		reject(w, 503, "temporarily_unavailable")
 		return
 	}
@@ -91,7 +91,8 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	write := slices.Contains(strings.Fields(v.Get("scope")), writeScope)
 	if r.URL.Path == "/mcp/grants" {
-		reply(w, 200, map[string]any{"client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write})
+		deny := url.Values{"error": {"access_denied"}, "state": {v.Get("state")}, "iss": {Issuer}}
+		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write})
 		return
 	}
 	if len(in.Spaces) < 1 || len(in.Spaces) > 100 {

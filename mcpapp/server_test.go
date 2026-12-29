@@ -92,8 +92,10 @@ func field(t *testing.T, raw, key string) string {
 
 func consent(t *testing.T, c Config) url.Values {
 	t.Helper()
-	q := query()
-	in := request{Query: q.Encode(), Spaces: map[string]string{"one": "read"}}
+	return grantFor(t, c, query(), "read")
+}
+func grantFor(t *testing.T, c Config, q url.Values, level string) url.Values {
+	in := request{Query: q.Encode(), Spaces: map[string]string{"one": level}}
 	ask := requestTo(t, c, "/mcp/grants", "browser", in, 200)
 	if field(t, ask, "client") != "ChatGPT" {
 		t.Fatal("wrong client")
@@ -123,7 +125,6 @@ func TestConnection(t *testing.T) {
 		}
 	}
 	tokens := requestTo(t, c, "/mcp/token", "", grant, 200)
-	requestTo(t, c, "/mcp/token", "", grant, 400)
 	access := field(t, tokens, "access_token")
 	id, _ := splitToken(access, "a")
 	check := func(raw, want string) {
@@ -133,8 +134,8 @@ func TestConnection(t *testing.T) {
 		}
 	}
 	spaces := rpc("spaces_list", "{}")
-	check(requestTo(t, c, "/mcp", "", spaces, 200), "mcp/www_authenticate")
-	check(requestTo(t, c, "/mcp", "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, 200), "securitySchemes")
+	check(requestTo(t, c, "/mcp", "", spaces, 401), "mcp/www_authenticate")
+	check(requestTo(t, c, "/mcp", access, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, 200), "securitySchemes")
 	got := requestTo(t, c, "/mcp", access, spaces, 200)
 	check(got, "Home")
 	if strings.Contains(got, "Private") {
@@ -142,6 +143,7 @@ func TestConnection(t *testing.T) {
 	}
 	check(requestTo(t, c, "/mcp", access, rpc("lists_list", `{"space_id":"one"}`), 200), "lists")
 	check(requestTo(t, c, "/mcp", access, rpc("lists_list", `{"space_id":"two"}`), 200), `"isError":true`)
+	c.Invoke = func(string, *http.Request) (any, int) { panic("read only grant sent a write") }
 	check(requestTo(t, c, "/mcp", access, rpc("list_items_add", `{"space_id":"one","list_id":"buy!groceries","items":[{"title":"milk"}],"operation_id":"16426df6-a23d-4166-8a91-a573abdc355a"}`), 200), `"isError":true`)
 	list := requestTo(t, c, "/mcp/grants", "browser", request{}, 200)
 	check(list, id)
@@ -151,7 +153,6 @@ func TestConnection(t *testing.T) {
 	requestTo(t, c, "/mcp/grants", "browser", request{Cursor: id}, 200)
 	refresh := url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "resource": {Resource}, "refresh_token": {field(t, tokens, "refresh_token")}}
 	next := requestTo(t, c, "/mcp/token", "", refresh, 200)
-	requestTo(t, c, "/mcp/token", "", refresh, 400)
 	requestTo(t, c, "/mcp", access, spaces, 401)
 	access = field(t, next, "access_token")
 	requestTo(t, c, "/mcp", access, spaces, 200)
@@ -213,6 +214,8 @@ func TestRevoke(t *testing.T) {
 	}
 }
 
+func (unavailable) Get(context.Context, record.Record) error { return context.DeadlineExceeded }
+
 type unavailable struct{ dal.DB }
 
 func (unavailable) ExecuteQueryToRecordsReader(context.Context, dal.Query) (dal.RecordsReader, error) {
@@ -233,11 +236,15 @@ func TestUnavailable(t *testing.T) {
 	c.Verify = owner
 	spaces := c.Spaces
 	c.Spaces = func(context.Context, string) ([]Space, error) { return nil, errInvalid }
-	requestTo(t, c, "/mcp/grants", "browser", request{}, 503)
+	requestTo(t, c, "/mcp/grants", "browser", request{}, 200)
+	requestTo(t, c, "/mcp/grants", "browser", request{Query: query().Encode()}, 503)
 	requestTo(t, c, "/mcp", token, rpc("spaces_list", "{}"), 503)
 	c.Spaces = spaces
 	requestTo(t, c, "/mcp/revoke", "", url.Values{"token": {"malformed"}}, 200)
+	v := consent(t, c)
 	c.Store = GrantStore{DB: unavailable{}}
+	requestTo(t, c, "/mcp/token", "", v, 503)
+	requestTo(t, c, "/mcp", token, rpc("spaces_list", "{}"), 503)
 	requestTo(t, c, "/mcp/revoke", "", url.Values{"token": {token}}, 503)
 	requestTo(t, c, "/mcp/grants", "browser", request{}, 503)
 	requestTo(t, c, "/mcp/consent", "browser", request{Query: query().Encode(), Spaces: map[string]string{"one": "write"}}, 503)
@@ -256,5 +263,67 @@ func TestUnavailable(t *testing.T) {
 	}
 	if _, err := tr.RoundTrip(httptest.NewRequest("GET", "/v0/listus/list?spaceID=s", nil)); err == nil {
 		t.Fatal("invalid response")
+	}
+}
+
+func TestReplay(t *testing.T) {
+	c := fixture()
+	v := consent(t, c)
+	issued := requestTo(t, c, "/mcp/token", "", v, 200)
+	requestTo(t, c, "/mcp/token", "", v, 400)
+	requestTo(t, c, "/mcp", field(t, issued, "access_token"), rpc("spaces_list", "{}"), 401)
+	issued = requestTo(t, c, "/mcp/token", "", consent(t, c), 200)
+	refresh := url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {field(t, issued, "refresh_token")}}
+	next := requestTo(t, c, "/mcp/token", "", refresh, 200)
+	access := field(t, next, "access_token")
+	id, _ := splitToken(access, "a")
+	forged, _ := issue("r", id)
+	old := refresh.Get("refresh_token")
+	refresh.Set("refresh_token", forged)
+	requestTo(t, c, "/mcp/token", "", refresh, 400)
+	requestTo(t, c, "/mcp", access, rpc("spaces_list", "{}"), 200)
+	refresh.Set("refresh_token", old)
+	requestTo(t, c, "/mcp/token", "", refresh, 400)
+	requestTo(t, c, "/mcp", access, rpc("spaces_list", "{}"), 401)
+	expired := consent(t, c)
+	id, _ = splitToken(expired.Get("code"), "c")
+	if err := c.Store.Update(t.Context(), id, func(g *Grant) error { g.CodeUntil = time.Time{}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	requestTo(t, c, "/mcp/token", "", expired, 400)
+}
+
+func TestHostedWrites(t *testing.T) {
+	c := fixture()
+	q := query()
+	q.Set("scope", readScope+" "+writeScope)
+	v := grantFor(t, c, q, "write")
+	v.Set("scope", writeScope+" "+readScope)
+	response := requestTo(t, c, "/mcp/token", "", v, 200)
+	if strings.Contains(response, "refresh_token") {
+		t.Fatal("unexpected offline access")
+	}
+	access := field(t, response, "access_token")
+	for i, op := range []struct{ name, path, input, answer string }{
+		{"list_items_add", "listus/list_items_create", `"list_id":"buy!groceries","items":[{"title":"milk"}]`, `{"items":[{"id":"a","title":"milk"}]}`},
+		{"list_items_set_done", "listus/list_items_set_is_done", `"list_id":"buy!groceries","item_ids":["a"],"done":true`, `{"items":[{"id":"a","title":"milk","isDone":true}]}`},
+		{"event_create", "happenings/create_happening", `"title":"Trip","start":"2027-01-15T10:00","end":"2027-01-15T11:00","time_zone":"Europe/Dublin"`, `{"id":"event","dbo":{"title":"Trip","slots":{"s1":{"start":{"date":"2027-01-15","time":"10:00"},"end":{"time":"11:00"},"timeZone":"Europe/Dublin"}}}}`},
+		{"asset_save", "assetus/create_asset", `"name":"Car","category":"vehicles"`, `{"id":"car","asset":{"name":"Car"},"revision":"r1"}`},
+		{"asset_save", "assetus/patch_asset", `"asset_id":"car","revision":"r1","notes":"changed"`, `{"id":"car","asset":{"name":"Car","notes":"changed"},"revision":"r2"}`},
+	} {
+		id := "f5283069-4247-49b0-809c-5f94f73125c" + string(rune('0'+i))
+		calls := 0
+		c.Invoke = func(owner string, r *http.Request) (any, int) {
+			var in struct{ SpaceID, RequestID string }
+			if owner != "user" || r.Method != "POST" || r.URL.Path != "/v0/"+op.path || json.NewDecoder(r.Body).Decode(&in) != nil || in.SpaceID != "one" || in.RequestID != id {
+				panic("incorrect hosted write")
+			}
+			calls++
+			return json.RawMessage(op.answer), 200
+		}
+		got := requestTo(t, c, "/mcp", access, rpc(op.name, `{"space_id":"one","operation_id":"`+id+`",`+op.input+`}`), 200)
+		if calls != 1 || !strings.Contains(got, "structuredContent") || strings.Contains(got, `"isError":true`) {
+			t.Fatalf("%s: %d calls, %.300s", op.path, calls, got)
+		}
 	}
 }
