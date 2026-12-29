@@ -31,16 +31,18 @@ type listGetInput struct {
 }
 
 type listItemsAddInput struct {
-	SpaceID string        `json:"space_id" jsonschema:"from spaces_list"`
-	ListID  string        `json:"list_id" jsonschema:"from lists_list"`
-	Items   []NewListItem `json:"items" jsonschema:"at most 100"`
+	OperationID string        `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
+	SpaceID     string        `json:"space_id" jsonschema:"from spaces_list"`
+	ListID      string        `json:"list_id" jsonschema:"from lists_list"`
+	Items       []NewListItem `json:"items" jsonschema:"at most 100"`
 }
 
 type listItemsSetDoneInput struct {
-	SpaceID string   `json:"space_id" jsonschema:"from spaces_list"`
-	ListID  string   `json:"list_id" jsonschema:"from lists_list"`
-	ItemIDs []string `json:"item_ids" jsonschema:"item_id values from list_get, at most 100"`
-	Done    bool     `json:"done" jsonschema:"true marks them done, false opens them again"`
+	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
+	SpaceID     string   `json:"space_id" jsonschema:"from spaces_list"`
+	ListID      string   `json:"list_id" jsonschema:"from lists_list"`
+	ItemIDs     []string `json:"item_ids" jsonschema:"item_id values from list_get, at most 100"`
+	Done        bool     `json:"done" jsonschema:"true marks them done, false opens them again"`
 }
 
 type assetsListInput struct {
@@ -54,9 +56,10 @@ type assetGetInput struct {
 }
 
 type assetSaveInput struct {
-	SpaceID  string `json:"space_id" jsonschema:"from spaces_list"`
-	AssetID  string `json:"asset_id,omitempty" jsonschema:"the asset to change. Leave it out to add a new one"`
-	Revision string `json:"revision,omitempty" jsonschema:"from asset_get, needed to change an asset"`
+	OperationID string `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
+	SpaceID     string `json:"space_id" jsonschema:"from spaces_list"`
+	AssetID     string `json:"asset_id,omitempty" jsonschema:"the asset to change. Leave it out to add a new one"`
+	Revision    string `json:"revision,omitempty" jsonschema:"from asset_get, needed to change an asset"`
 	AssetFields
 }
 
@@ -113,47 +116,67 @@ var (
 // addTools adds every tool to m and returns their names.
 func (s *server) addTools(m *mcp.Server) map[string]bool {
 	names := make(map[string]bool)
-	add(m, names, "spaces_list", "List Spaces", readOnly,
+	add(m, s.hosted, names, "spaces_list", "List Spaces", readOnly,
 		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here.",
 		s.spacesList)
-	add(m, names, "lists_list", "List lists", readOnly,
+	add(m, s.hosted, names, "lists_list", "List lists", readOnly,
 		"Lists the lists of a Space, such as groceries, tasks, books and films."+whichSpace,
 		s.listsList)
-	add(m, names, "list_get", "Read a list", readOnly,
+	add(m, s.hosted, names, "list_get", "Read a list", readOnly,
 		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+whichSpace,
 		s.listGet)
-	add(m, names, "list_items_add", "Add items to a list", adds,
+	add(m, s.hosted, names, "list_items_add", "Add items to a list", adds,
 		"Adds items to a list. An item that is already on the list is not added again and keeps its quantity: if it was done, it is opened again, and if it was open, it is named in already_open. The other members of the Space see the items."+forChanges+whichSpace,
 		s.listItemsAdd)
-	add(m, names, "list_items_set_done", "Mark list items", changesIdempotent,
+	add(m, s.hosted, names, "list_items_set_done", "Mark list items", changesIdempotent,
 		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
 		s.listItemsSetDone)
-	add(m, names, "events_list", "List events", readOnly,
+	add(m, s.hosted, names, "events_list", "List events", readOnly,
 		"Lists what is on in a Space from one date to another. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
 		s.eventsList)
-	add(m, names, "event_create", "Create an event", adds,
+	add(m, s.hosted, names, "event_create", "Create an event", adds,
 		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+whichSpace,
 		s.eventCreate)
-	add(m, names, "assets_list", "List assets", readOnly,
+	add(m, s.hosted, names, "assets_list", "List assets", readOnly,
 		"Lists what a Space owns, such as cars, homes, appliances and documents, with the dates when an insurance or a certificate ends. An insurance can also be a document of its own, with document_expires_on and covers_asset_id. Notes and descriptions come only from asset_get."+whichSpace,
 		s.assetsList)
-	add(m, names, "asset_get", "Read an asset", readOnly,
+	add(m, s.hosted, names, "asset_get", "Read an asset", readOnly,
 		"Reads one asset with its notes and its revision, which asset_save needs."+whichSpace,
 		s.assetGet)
-	add(m, names, "asset_save", "Save an asset", changes,
+	add(m, s.hosted, names, "asset_save", "Save an asset", changes,
 		"Adds an asset, or changes one. To add, leave out asset_id and give at least name and category. To change, first call asset_get, then give asset_id, its revision and only the fields to change. An empty text clears an optional field."+forChanges+whichSpace,
 		s.assetSave)
 	return names
 }
 
 func add[In, Out any](
-	m *mcp.Server, names map[string]bool, name, title string, hints mcp.ToolAnnotations, description string,
+	m *mcp.Server, hosted bool, names map[string]bool, name, title string, hints mcp.ToolAnnotations, description string,
 	call func(context.Context, In) (Out, error),
 ) {
 	names[name] = true
+	schema := inputSchema[In]()
+	if op := schema.Properties["operation_id"]; op != nil {
+		if hosted {
+			op.Pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+			schema.Required = append(schema.Required, "operation_id")
+		} else {
+			delete(schema.Properties, "operation_id")
+		}
+	}
+	meta := viewMetadata(name)
+	if hosted {
+		if meta == nil {
+			meta = mcp.Meta{}
+		}
+		scopes := []string{"sneat:spaces:read"}
+		if !hints.ReadOnlyHint {
+			scopes = append(scopes, "sneat:spaces:write")
+		}
+		meta["securitySchemes"] = []map[string]any{{"type": "oauth2", "scopes": scopes}}
+	}
 	mcp.AddTool(m, &mcp.Tool{
-		Name: name, Title: title, Description: description, Annotations: &hints,
-		InputSchema: inputSchema[In](), OutputSchema: schemaOf[Out](),
+		Name: name, Title: title, Description: description, Annotations: &hints, Meta: meta,
+		InputSchema: schema, OutputSchema: schemaOf[Out](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		out, err := call(ctx, in)
 		return nil, out, err
@@ -197,6 +220,7 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 	out.Spaces, err = read(ctx, s, onRecord, s.api.Spaces)
 	s.rememberSpaces(out.Spaces)
 	for i := range out.Spaces {
+		out.Spaces[i].Access = s.access[out.Spaces[i].ID]
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
 	}
 	return
@@ -234,7 +258,7 @@ func (s *server) listItemsAdd(ctx context.Context, in listItemsAddInput) (out li
 		}
 	}
 	out.AddedListItems, err = change(ctx, s, "list_items_add", in, onItems, func(ctx context.Context, requestID string) (AddedListItems, error) {
-		return s.api.AddListItems(ctx, requestID, NewListItems(in))
+		return s.api.AddListItems(ctx, s.operationID(requestID, in.OperationID), NewListItems{SpaceID: in.SpaceID, ListID: in.ListID, Items: in.Items})
 	})
 	if err != nil {
 		return out, err
@@ -269,7 +293,7 @@ func (s *server) listItemsSetDone(ctx context.Context, in listItemsSetDoneInput)
 		return out, invalid("An item_id is empty.")
 	}
 	marked, err := change(ctx, s, "list_items_set_done", in, onItems, func(ctx context.Context, requestID string) (MarkedListItems, error) {
-		return s.api.SetListItemsDone(ctx, requestID, ListItemsDone(in))
+		return s.api.SetListItemsDone(ctx, s.operationID(requestID, in.OperationID), ListItemsDone{SpaceID: in.SpaceID, ListID: in.ListID, ItemIDs: in.ItemIDs, Done: in.Done})
 	})
 	out = listItemsSetDoneOutput{
 		Items: append([]ListItem{}, marked.Items...), AlreadyApplied: marked.AlreadyApplied,
@@ -303,6 +327,7 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
 		f.text += " This Space may have no time zone of its own, so give a time_zone."
 	}
+	out.Access = s.access[in.SpaceID]
 	for i := range out.Events {
 		out.Events[i].Link = s.link(in.SpaceID, "happening", out.Events[i].ID)
 	}
@@ -315,7 +340,7 @@ func (s *server) eventCreate(ctx context.Context, in eventCreateInput) (out even
 		return out, err
 	}
 	created, err := change(ctx, s, "event_create", in, onEvent, func(ctx context.Context, requestID string) (CreatedEvent, error) {
-		return s.api.CreateEvent(ctx, requestID, event)
+		return s.api.CreateEvent(ctx, s.operationID(requestID, in.OperationID), event)
 	})
 	out.CreatedEvent = created
 	if !created.Removed {
@@ -351,9 +376,9 @@ func (s *server) assetSave(ctx context.Context, in assetSaveInput) (out SavedAss
 	}
 	out, err = change(ctx, s, "asset_save", in, onAsset, func(ctx context.Context, requestID string) (SavedAsset, error) {
 		if in.AssetID == "" {
-			return s.api.CreateAsset(ctx, requestID, in.SpaceID, in.AssetFields)
+			return s.api.CreateAsset(ctx, s.operationID(requestID, in.OperationID), in.SpaceID, in.AssetFields)
 		}
-		return s.api.PatchAsset(ctx, requestID, AssetPatch(in))
+		return s.api.PatchAsset(ctx, s.operationID(requestID, in.OperationID), AssetPatch{SpaceID: in.SpaceID, AssetID: in.AssetID, Revision: in.Revision, AssetFields: in.AssetFields})
 	})
 	if out.Asset != nil {
 		out.Asset.Link = s.link(in.SpaceID, "asset", out.Asset.ID)
@@ -390,4 +415,13 @@ func (in assetSaveInput) check() error {
 		return invalid("The name and the category cannot be cleared.")
 	}
 	return nil
+}
+
+// HTTP clients can retry on another instance. The existing Space receipt
+// checks actor, operation, input and UUID in the mutation transaction.
+func (s *server) operationID(local, remote string) string {
+	if s.hosted {
+		return remote
+	}
+	return local
 }

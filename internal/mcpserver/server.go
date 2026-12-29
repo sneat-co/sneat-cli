@@ -25,8 +25,12 @@ After a change, tell the person what was changed and give the link if there is o
 
 // Options configure New.
 type Options struct {
-	API     API
-	Version string
+	// Hosted uses client-stable operation IDs across stateless HTTP requests.
+	Hosted bool
+	// KnownSpaces holds only the current connection's authorized Spaces.
+	KnownSpaces []Space
+	API         API
+	Version     string
 	// AppURL is the start of links to records. DefaultAppURL if empty.
 	AppURL string
 	// SignInHelp tells how to sign in, as a sentence.
@@ -42,6 +46,8 @@ type Options struct {
 }
 
 type server struct {
+	access     map[string]string
+	hosted     bool
 	api        API
 	appURL     string
 	signInHelp string
@@ -62,7 +68,7 @@ type server struct {
 // them.
 func New(o Options) *mcp.Server {
 	s := &server{
-		api: o.API, appURL: o.AppURL, signInHelp: o.SignInHelp, gate: o.Gate, count: o.Count, clock: o.Clock,
+		access: make(map[string]string), hosted: o.Hosted, api: o.API, appURL: o.AppURL, signInHelp: o.SignInHelp, gate: o.Gate, count: o.Count, clock: o.Clock,
 		changes: make(map[changeKey]*openChange), spaceTypes: make(map[string]string),
 	}
 	if s.appURL == "" {
@@ -77,12 +83,21 @@ func New(o Options) *mcp.Server {
 	if s.clock == nil {
 		s.clock = realClock{}
 	}
+	guidance := instructions
+	if o.Hosted {
+		guidance += " Use a fresh operation_id UUID per new change. Reuse it for retries, even across sessions. For calendar questions, show the interactive agenda and summarize only the highlights."
+	}
 	m := mcp.NewServer(
 		&mcp.Implementation{Name: "sneat", Title: "Sneat", Version: o.Version, WebsiteURL: s.appURL},
 		&mcp.ServerOptions{
-			Instructions: instructions,
-			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+			Instructions: guidance,
+			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
 		})
+	for _, space := range o.KnownSpaces {
+		s.access[space.ID] = space.Access
+	}
+	s.rememberSpaces(o.KnownSpaces)
+	registerCalendar(m)
 	tools := s.addTools(m)
 	m.AddReceivingMiddleware(s.guard(tools))
 	return m
