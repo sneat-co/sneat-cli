@@ -10,10 +10,10 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	cloud.google.com/go/firestore v1.30.0
 	github.com/bots-go-framework/bots-go-core v0.3.11
-	github.com/charmbracelet/x/ansi v0.12.1
-	github.com/dal-go/dalgo v0.105.6
-	github.com/dal-go/dalgo2firestore v0.11.13
-	github.com/dal-go/dalgo2openvaultdb v0.4.27
+	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/dal-go/dalgo v0.105.8
+	github.com/dal-go/dalgo2firestore v0.11.15
+	github.com/dal-go/dalgo2openvaultdb v0.4.29
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/gofrs/flock v0.13.1
 	github.com/google/jsonschema-go v0.4.3
@@ -31,8 +31,8 @@ require (
 	github.com/sneat-co/togethered/backend v0.19.0
 	github.com/sneat-co/trackus/backend v0.1.10-0.20261225110401-028af3dbf19d
 	github.com/spf13/cobra v1.10.2
-	github.com/strongo/aichat v0.15.15
-	github.com/strongo/buildinfo v0.3.16
+	github.com/strongo/aichat v0.15.16
+	github.com/strongo/buildinfo v0.3.17
 	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.5
 	github.com/strongo/strongoapp v0.31.78
@@ -52,12 +52,12 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/longrunning v1.5.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.36.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.37.0 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
-	github.com/bits-and-blooms/bitset v1.29.0 // indirect
+	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.2 // indirect
 	github.com/catppuccin/go v0.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -85,8 +85,8 @@ require (
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
-	github.com/mattn/go-runewidth v0.0.31 // indirect
+	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
+	github.com/mattn/go-runewidth v0.0.34 // indirect
 	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
 	github.com/mitchellh/hashstructure/v2 v2.0.2 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
@@ -95,7 +95,7 @@ require (
 	github.com/muesli/mango-cobra v1.3.0 // indirect
 	github.com/muesli/mango-pflag v0.2.0 // indirect
 	github.com/muesli/roff v0.1.0 // indirect
-	github.com/openvaultdb/openvaultdb-go v0.26.5 // indirect
+	github.com/openvaultdb/openvaultdb-go v0.27.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/sahilm/fuzzy v0.1.3 // indirect
