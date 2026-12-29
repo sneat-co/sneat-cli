@@ -47,6 +47,9 @@ func TestWhoami_DeviceLoginWithoutCachedEmail(t *testing.T) {
 	if out.String() != "owner@example.test\n" {
 		t.Fatalf("whoami output = %q", out.String())
 	}
+	if store.saved != nil || store.cleared {
+		t.Fatal("whoami must never overwrite a concurrent login, even on refresh")
+	}
 }
 
 func TestWhoami_ProfileUnavailable(t *testing.T) {
@@ -66,7 +69,7 @@ func TestWhoami_ProfileUnavailable(t *testing.T) {
 					case "lookup":
 						return "", errors.New("private detail")
 					case "invalid":
-						return "", &sneatauth.StatusError{StatusCode: 400, Message: "INVALID_ID_TOKEN"}
+						return "", &sneatauth.StatusError{StatusCode: 400, Message: "INVALID_ID_TOKEN : detail"}
 					}
 					return "", nil
 				}
