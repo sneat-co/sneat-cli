@@ -84,7 +84,7 @@ func TestToolsMatchTheContract(t *testing.T) {
 		if tool.OutputSchema == nil || tool.Title == "" || tool.Description == "" {
 			t.Errorf("%s has no output schema, title or description", tool.Name)
 		}
-		if !strings.Contains(tool.Description, "default_space_id") || !strings.Contains(tool.Description, "Personal") || !strings.Contains(tool.Description, "ask") {
+		if !strings.Contains(tool.Description, "default_space_id") || !strings.Contains(tool.Description, "Personal") || !strings.Contains(tool.Description, "If missing or ambiguous, ask") {
 			t.Errorf("%s does not describe Family selection and explicit overrides", tool.Name)
 		}
 		if changes := want.hints != "read-only"; changes != strings.Contains(tool.Description, "read the data first, and repeat the call only if the change is not there") {

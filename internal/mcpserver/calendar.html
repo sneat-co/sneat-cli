@@ -692,7 +692,7 @@
             "",
             () => selectEvent(e),
             e.repeats ? "item recurring" : "item",
-            e.title + ", " + when(e),
+            (e.title || "Untitled event") + ", " + when(e),
           );
           const time = el(
             "span",
