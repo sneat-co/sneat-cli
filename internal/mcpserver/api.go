@@ -30,6 +30,7 @@ type API interface {
 
 // Space is a group of people who share lists, a calendar and assets.
 type Space struct {
+	Access   string `json:"access,omitempty" jsonschema:"Hosted permission for this Space: read or write. Do not attempt changes in a read-only Space."`
 	ID       string `json:"space_id"`
 	Type     string `json:"type" jsonschema:"for example private or family"`
 	Title    string `json:"title,omitempty" jsonschema:"written by a person; absent if the Space was never named"`
