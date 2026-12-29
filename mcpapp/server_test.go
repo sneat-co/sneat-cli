@@ -11,16 +11,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 const clientID = "sneat-chatgpt"
 const fakeOrigin = "01234567890123456789012345678901"
 
 func fixture() Config {
-	return Config{OriginSecret: []byte(fakeOrigin), Store: GrantStore{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())},
+	return Config{OriginSecret: []byte(fakeOrigin), Store: GrantStore{DB: sneatcoretesting.NewMemoryDB()},
 		Verify: func(_ context.Context, s string) (string, error) {
 			if s == "browser" {
 				return "user", nil
