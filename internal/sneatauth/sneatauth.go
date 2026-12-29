@@ -62,6 +62,25 @@ type Result struct {
 	Warnings []error
 }
 
+// LookupEmail returns the profile email only for the expected Firebase user.
+func (c *Client) LookupEmail(ctx context.Context, idToken, uid string) (string, error) {
+	body, _ := jsonv2.Marshal(map[string]string{"idToken": idToken}, jsonv1.DefaultOptionsV1())
+	endpoint := c.identityBase + "/accounts:lookup?key=" + url.QueryEscape(c.apiKey)
+	var out struct {
+		Users []struct {
+			UID   string `json:"localId"`
+			Email string `json:"email"`
+		} `json:"users"`
+	}
+	if err := c.doJSON(ctx, endpoint, "application/json", bytes.NewReader(body), &out); err != nil {
+		return "", err
+	}
+	if uid == "" || len(out.Users) != 1 || out.Users[0].UID != uid {
+		return "", fmt.Errorf("firebase auth: unexpected account lookup result")
+	}
+	return out.Users[0].Email, nil
+}
+
 // SignInWithPassword signs a user in with email + password.
 func (c *Client) SignInWithPassword(ctx context.Context, email, password string) (Result, error) {
 	body, _ := jsonv2.Marshal(map[string]any{"email": email, "password": password, "returnSecureToken": true}, jsonv1.DefaultOptionsV1())

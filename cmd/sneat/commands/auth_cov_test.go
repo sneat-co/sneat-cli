@@ -23,6 +23,9 @@ func (f failingAuthClient) SignInWithPassword(context.Context, string, string) (
 func (f failingAuthClient) Refresh(context.Context, string) (sneatauth.Result, error) {
 	return sneatauth.Result{}, f.err
 }
+func (f failingAuthClient) LookupEmail(context.Context, string, string) (string, error) {
+	return "", f.err
+}
 
 // erroringDeviceFlow lets tests control both Run and Logout outcomes,
 // unlike the auth_test.go fakeDeviceFlow which always succeeds Run.
