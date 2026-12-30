@@ -49,11 +49,12 @@ type Config struct {
 	Space func(context.Context, string, string) (Space, error)
 	// SpacesByID reads live membership by key for the requested IDs and returns
 	// only active Space memberships. Return an error if any lookup fails.
-	SpacesByID func(context.Context, string, []string) ([]Space, error)
-	Contacts   *ContactService
-	Calendar   *CalendarService
-	Budget     *BudgetService
-	Invoke     func(string, *http.Request) (any, int)
+	SpacesByID  func(context.Context, string, []string) ([]Space, error)
+	Contacts    *ContactService
+	Calendar    *CalendarService
+	Budget      *BudgetService
+	SavedEvents *SavedEventService
+	Invoke      func(string, *http.Request) (any, int)
 }
 
 // Register exposes explicit routes rather than a catch-all on a shared host.
@@ -176,7 +177,8 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 	server := mcpserver.New(mcpserver.Options{
 		API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected,
 		DefaultSpaceID: grant.DefaultSpaceID, HostedContactsAvailable: c.contactsReady(),
-		SignInHelp: "Reconnect Sneat App from the assistant's settings.",
+		HostedSavedEventAvailable: len(permissions.savedEvents) != 0,
+		SignInHelp:                "Reconnect Sneat App from the assistant's settings.",
 	})
 	if len(permissions.debtus) != 0 {
 		// The product gets a write-capable map only for this call's live Space.
@@ -184,6 +186,7 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 		c.RegisterDebtus(server, grant.Owner, debts, c.connectionKey("sneat/debtus/review/1/", id), titles)
 	}
 	c.registerCards(server, grant.Owner, id, permissions, in, selected)
+	c.registerSavedEventCards(server, transport, id, proof, grant, permissions, in, selected)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxRequestBytes})
 	h.ServeHTTP(w, r)
 }
@@ -213,11 +216,12 @@ func challenge(w http.ResponseWriter, r *http.Request) {
 // client. It never dials a network address. Membership is still checked by the
 // product facades when each operation runs.
 type localTransport struct {
-	owner         string
-	invoke        func(string, *http.Request) (any, int)
-	spaces        []Space
-	permitted     map[string]string
-	calendarSpace string
+	owner          string
+	invoke         func(string, *http.Request) (any, int)
+	spaces         []Space
+	permitted      map[string]string
+	calendarSpace  string
+	createResponse *json.RawMessage
 }
 
 func (t *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -240,6 +244,9 @@ func (t *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	b, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
+	}
+	if t.createResponse != nil && status >= 200 && status < 300 && r.Method == "POST" && r.URL.Path == "/v0/happenings/create_happening" {
+		*t.createResponse = b
 	}
 	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(b)), Header: make(http.Header)}, nil
 }
