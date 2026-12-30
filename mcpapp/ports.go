@@ -2,11 +2,18 @@ package mcpapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"time"
+
+	"github.com/dal-go/dalgo/dal"
 )
 
 // ErrEditStale is the adapter's signal that the reviewed revision has changed.
 var ErrEditStale = errors.New("the item changed; reload it and review again")
+
+// ErrSavedEventMemberStale signals that a selected family member is no longer eligible.
+var ErrSavedEventMemberStale = errors.New("a selected family member is no longer eligible")
 
 // ContactService binds the host's Space-scoped contact profile operations.
 // Save must use a transaction that rechecks membership and expectedRevision.
@@ -81,6 +88,92 @@ type HappeningPatch struct {
 	Schedule    *HappeningSchedule `json:"schedule,omitempty"`
 }
 
+// SavedEventService enriches an already saved event through the host's keyed
+// Calendarius operations. SealCreate accepts only the original create response.
+// Load offers only active family members visible with Contacts read. Member
+// contacts with linked accounts must still be active members of this Space.
+// Save and Result must recheck the grant and membership in the transaction.
+// Save revalidates every selected member there before adding a participant.
+// Return ErrSavedEventMemberStale only when no part of the change applied.
+// Result reads only the receipt and reports whether the exact change applied.
+type SavedEventService struct {
+	SealCreate func(ctx context.Context, owner, spaceID, requestID string, response json.RawMessage) (string, error)
+	Load       func(ctx context.Context, access SavedEventAccess, key SavedEventKey) (SavedEventView, error)
+	Save       func(ctx context.Context, access SavedEventAccess, change SavedEventChange) error
+	Result     func(ctx context.Context, access SavedEventAccess, change SavedEventChange) (bool, error)
+}
+
+// SavedEventAccess is trusted host-side state. Recheck reads the exact grant
+// in the supplied transaction. The host must also check live Space membership.
+type SavedEventAccess struct {
+	Owner        string
+	SpaceID      string
+	ContactsRead bool
+	// ReviewContactIDs is ephemeral and populated only for a review Load.
+	// Validate these selected contacts in the existing keyed transaction.
+	ReviewContactIDs []string
+	// SavedConfirmation is populated only for a post-save Load with an
+	// authenticated confirmation. Verify its receipt before projecting the
+	// exact reviewed cost and event occurrence.
+	SavedConfirmation *SavedEventChange
+	Recheck           func(ctx context.Context, tx dal.ReadTransaction, requireContacts bool) error
+	// VerifyCreateToken accepts only the token authenticated for this call.
+	VerifyCreateToken func(string) error
+	// VerifyConfirmation is set for Save and Result. Invoke it with the
+	// translated facade request to confirm its exact reviewed fields.
+	VerifyConfirmation func(SavedEventChange) error
+}
+
+type SavedEventKey struct {
+	SpaceID     string `json:"space_id"`
+	EventID     string `json:"event_id"`
+	CreateToken string `json:"create_token"`
+}
+
+// SavedEventParticipant represents an eligible active family member, including
+// an unlinked contact with the family-membership role.
+type SavedEventParticipant struct {
+	ContactID            string `json:"contact_id"`
+	DisplayName          string `json:"display_name"`
+	AlreadyParticipating bool   `json:"already_participating,omitempty"`
+}
+
+type SavedEventReview struct {
+	Version          int64     `json:"version"`
+	PriceRevision    int64     `json:"price_revision"`
+	StateFingerprint string    `json:"state_fingerprint"`
+	ExpiresAt        time.Time `json:"expires_at"`
+}
+
+type SavedEventView struct {
+	Title              string                  `json:"title"`
+	LocalStartDate     string                  `json:"local_start_date"`
+	Series             bool                    `json:"series,omitempty"`
+	CanAddExpectedCost bool                    `json:"can_add_expected_cost,omitempty"`
+	ContactsRequired   bool                    `json:"contacts_required,omitempty"`
+	Participants       []SavedEventParticipant `json:"participants,omitempty"`
+	Review             SavedEventReview        `json:"review"`
+	Estimate           *SavedEventEstimate     `json:"estimate,omitempty"`
+}
+
+type SavedEventExpectedCost struct {
+	AmountMinor int64  `json:"amount_minor"`
+	Currency    string `json:"currency"`
+}
+
+type SavedEventEstimate struct {
+	SavedEventExpectedCost
+	LocalStartDate string `json:"local_start_date"`
+}
+
+type SavedEventChange struct {
+	SavedEventKey
+	Review       SavedEventReview        `json:"review"`
+	RequestID    string                  `json:"request_id"`
+	ContactIDs   []string                `json:"contact_ids,omitempty"`
+	ExpectedCost *SavedEventExpectedCost `json:"expected_cost,omitempty"`
+}
+
 // BudgetService supplies complete keyed monthly summaries. An empty complete,
 // available result may mean there are no rows. A failed or partial lookup is
 // unavailable and must never be shown as an empty budget.
@@ -110,6 +203,15 @@ func (c Config) contactsReady() bool {
 func (c Config) calendarReady() bool {
 	s := c.Calendar
 	return s != nil && s.Get != nil && s.Preview != nil && s.Save != nil
+}
+
+func (c Config) savedEventsReady() bool {
+	s := c.SavedEvents
+	return s != nil && s.SealCreate != nil && s.Load != nil && s.Save != nil && s.Result != nil
+}
+
+func (c Config) calendarPermissionReady() bool {
+	return c.calendarReady() || c.savedEventsReady()
 }
 
 func (c Config) budgetReady() bool {

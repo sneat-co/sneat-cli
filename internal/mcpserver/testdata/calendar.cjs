@@ -5,6 +5,7 @@ const fs = require("node:fs"),
   assert = require("node:assert/strict");
 const html = fs.readFileSync(path.join(__dirname, "../calendar.html"), "utf8")
   .replace("/* calendarUpcoming */", fs.readFileSync(path.join(__dirname, "../calendar-upcoming.js"), "utf8"))
+  .replace("/* calendarSavedEvent */", fs.readFileSync(path.join(__dirname, "../calendar-saved-event.js"), "utf8"))
   .replace("/* calendarCompose */", fs.readFileSync(path.join(__dirname, "../calendar-compose.js"), "utf8"));
 const input = {
   space_id: "sample",
@@ -64,8 +65,8 @@ async function mount(browser, width, theme, capabilities = { updateModelContext:
           { jsonrpc: "2.0", method, params },
           "*",
         );
-      window.show = (data) =>
-        send("ui/notifications/tool-result", { structuredContent: data });
+      window.show = (data, meta) =>
+        send("ui/notifications/tool-result", { structuredContent: data, _meta: meta });
       window.reply = (id, fields) => frame.contentWindow.postMessage({ jsonrpc: "2.0", id, ...fields }, "*");
       addEventListener("message", ({ data: m }) => {
         sent.push(m);
@@ -83,6 +84,7 @@ async function mount(browser, width, theme, capabilities = { updateModelContext:
             hostContext: { theme },
           };
         if (m.method === "tools/call" && m.params.name === "event_create") return;
+        if (m.method === "tools/call" && m.params.name.startsWith("saved_event_setup_")) return;
         if (m.method === "tools/call") {
           if (window.holdCalendar) return;
           const next = window.agendaPages?.shift();
@@ -731,6 +733,175 @@ async function upcoming(browser) {
   assert.deepEqual(errors, []);
   await page.close();
 }
+
+async function savedSetup(browser, width, fromWidget) {
+  const { page, f, click, shot, errors } = await mount(browser, width, width === 768 ? "dark" : "light");
+  const event = { event_id: "saved", title: "Swimming lesson", start: "2027-01-03T10:00", end: "2027-01-03T11:00", time_zone: input.time_zone, access: "write" },
+    view = {
+      title: event.title, local_start_date: "2027-01-03", can_add_expected_cost: true,
+      participants: [{ contact_id: "one", display_name: "Casey Lane" }, { contact_id: "two", display_name: "Robin Lee", already_participating: true }],
+      review: { version: 3, price_revision: 0, state_fingerprint: "synthetic-state", expires_at: new Date(Date.now() + 600000).toISOString() },
+    },
+    meta = { sneat_saved_event: { create_token: "synthetic-grant-bound-token", space_id: "sample", view: fromWidget ? undefined : view } };
+  let openCount = 0;
+  const call = async (name, count = 1) => {
+    await page.waitForFunction(({ name, count }) => sent.filter((m) => m.params?.name === name).length >= count, { name, count });
+    return page.evaluate(({ name, count }) => sent.filter((m) => m.params?.name === name)[count - 1], { name, count });
+  };
+  const privateReply = (id, value) => page.evaluate(({ id, value }) => reply(id, { result: { _meta: { sneat_saved_event: value } } }), { id, value });
+  if (fromWidget) {
+    await click("Plan event");
+    await f.getByLabel("Event title").fill(event.title);
+    await f.getByLabel("Date", { exact: true }).fill("2027-01-03");
+    await click("Review event");
+    await click("Save event");
+    const request = await call("event_create");
+    await page.evaluate(({ id, event, meta }) => reply(id, { result: { structuredContent: event, _meta: meta } }), { id: request.id, event, meta });
+  } else {
+    await page.evaluate(({ event, meta }) => {
+      send("ui/notifications/tool-input", { arguments: {} });
+      show(event, meta);
+    }, { event, meta });
+  }
+  await f.getByText("Saved to Sneat").waitFor();
+  if (fromWidget) {
+    const first = await call("saved_event_setup_open", ++openCount);
+    assert.deepEqual(first.params.arguments, { event_id: "saved", space_id: "sample", create_token: "synthetic-grant-bound-token" });
+    await privateReply(first.id, view);
+  }
+  await f.getByRole("checkbox", { name: "Casey Lane" }).waitFor();
+  assert(await f.getByRole("checkbox", { name: /Robin Lee.*Already participating/ }).isDisabled());
+  assert.equal(await page.evaluate(() => sent.filter((m) => m.params?.name === "saved_event_setup_open").length), openCount);
+  if (!fromWidget) await f.getByText(/suggestions from when the event was created/i).waitFor();
+  await shot("setup-options");
+  await click("Skip");
+  await f.getByText("Saved to Sneat").waitFor();
+  await click("Add event details");
+  await privateReply((await call("saved_event_setup_open", ++openCount)).id, view);
+  await f.getByRole("checkbox", { name: "Casey Lane" }).check();
+  await f.getByLabel("Total amount").fill("19,95");
+  await click("Review details");
+  await f.getByText(/choose its currency/i).waitFor();
+  const currency = f.getByLabel("Currency", { exact: true });
+  assert(await currency.evaluate((e) => e === document.activeElement && e.getAttribute("aria-invalid") === "true" && e.getAttribute("aria-describedby") === "saved-event-setup-status"));
+  await page.evaluate(({ agenda, event }) => { window.agendaPages = [{ ...agenda, events: [event] }]; }, { agenda, event });
+  await click("View week");
+  await f.getByText(/These details are not saved yet/i).waitFor();
+  await click("Leave details");
+  await click(/Swimming lesson/);
+  assert(await f.getByRole("checkbox", { name: "Casey Lane" }).isChecked());
+  assert.equal(await f.getByLabel("Total amount").inputValue(), "19,95");
+  await f.getByLabel("Currency", { exact: true }).selectOption("EUR");
+  await f.getByRole("button", { name: "Review details" }).press("Enter");
+  const unavailable = await call("saved_event_setup_review");
+  const focusHeading = () => f.locator(".saved-event-setup h2").evaluate((e) => e === document.activeElement);
+  assert(await focusHeading());
+  await privateReply(unavailable.id, { member_stale: true });
+  await f.getByText(/selected family member is no longer eligible/i).waitFor();
+  assert.equal(await f.getByLabel("Total amount").inputValue(), "19,95");
+  await f.getByRole("button", { name: "Reload details" }).waitFor();
+  await f.getByRole("button", { name: "Review details" }).press("Enter");
+  const review = await call("saved_event_setup_review", 2);
+  assert.deepEqual(review.params.arguments.contact_ids, ["one"]);
+  assert.deepEqual(review.params.arguments.expected_cost, { amount_minor: 1995, currency: "EUR" });
+  const signed = { ...review.params.arguments, proof: "synthetic-proof" };
+  await privateReply(review.id, { confirmation: signed, names: ["Casey Lane"] });
+  await f.getByText("EUR 19.95", { exact: true }).waitFor();
+  assert(await focusHeading());
+  await shot("setup-review");
+  assert.equal(await page.evaluate(() => sent.some((m) => m.params?.name === "saved_event_setup_save")), false);
+  await f.locator("body").evaluate(() => { Date.now = () => Number.MAX_SAFE_INTEGER; });
+  await f.getByRole("button", { name: "Save details" }).press("Enter");
+  let saveCount = 1,
+    save = await call("saved_event_setup_save", saveCount);
+  assert(await f.getByRole("button", { name: "‹ Week" }).isDisabled());
+  assert(await focusHeading());
+  if (fromWidget) {
+    await privateReply(save.id, { member_stale: true });
+    await f.getByText(/selected family member is no longer eligible/i).waitFor();
+    assert.equal(await f.getByRole("button", { name: "Check save" }).count(), 0);
+    assert.equal(await f.getByLabel("Total amount").inputValue(), "19,95");
+    await f.getByRole("checkbox", { name: "Casey Lane" }).uncheck();
+    await click("Review details");
+    const costOnly = await call("saved_event_setup_review", 3);
+    assert.deepEqual(costOnly.params.arguments.contact_ids, []);
+    await privateReply(costOnly.id, { confirmation: { ...costOnly.params.arguments, proof: "cost-only-proof" } });
+    await click("Save details");
+    save = await call("saved_event_setup_save", ++saveCount);
+  }
+  await page.evaluate((id) => reply(id, { error: { code: -32603, message: "Lost reply" } }), save.id);
+  await f.getByText(/save is unconfirmed/).waitFor();
+  assert(await focusHeading());
+  await f.getByText("Saved to Sneat").waitFor();
+  assert.equal(await f.getByRole("button", { name: "Retry save" }).count(), 0);
+  await click("‹ Week");
+  await f.getByText(/The optional details save is unconfirmed/i).waitFor();
+  await click("Leave details");
+  await click(/Swimming lesson/);
+  await f.getByText(/save is unconfirmed/).waitFor();
+  await click("Close details");
+  await f.getByText(/save is unconfirmed/).waitFor();
+  await click("Resume checking");
+  await click("Check save");
+  const check = await call("saved_event_setup_result");
+  assert.deepEqual(check.params.arguments, save.params.arguments);
+  await privateReply(check.id, { applied: false, can_retry: true });
+  await click("Retry save");
+  const retry = await call("saved_event_setup_save", ++saveCount);
+  assert.deepEqual(retry.params.arguments, save.params.arguments);
+  await privateReply(retry.id, { applied: true });
+  const estimate = await call("saved_event_setup_open", ++openCount);
+  assert.deepEqual(estimate.params.arguments.saved_confirmation, retry.params.arguments);
+  assert(await focusHeading());
+  if (fromWidget) {
+    await page.evaluate((id) => reply(id, { error: { code: -32603, message: "Projection unavailable" } }), estimate.id);
+    await f.getByText("Expected cost saved · EUR 19.95").waitFor();
+  } else {
+    await privateReply(estimate.id, { ...view, can_add_expected_cost: false, estimate: { amount_minor: 1995, currency: "EUR", local_start_date: view.local_start_date } });
+    await f.getByText("Expected cost · EUR 19.95").waitFor();
+    await f.getByText("Participants added").waitFor();
+  }
+  await f.getByText("Event details saved.").waitFor();
+  assert(await focusHeading());
+  const context = await page.evaluate(() => sent.find((m) => m.method === "ui/update-model-context" && m.params.structuredContent.sneat_saved_event_setup));
+  assert.deepEqual(context.params.structuredContent.sneat_saved_event_setup, { event_id: "saved", status: "saved" });
+  assert(!JSON.stringify(context).includes("Casey Lane") && !JSON.stringify(context).includes("1995"));
+  await click("‹ Week");
+  await f.getByRole("heading", { name: "Sunday 3 Jan" }).waitFor();
+  const last = await page.evaluate(() => sent.filter((m) => m.method === "ui/update-model-context").at(-1));
+  assert.deepEqual(last.params.structuredContent.sneat_saved_event_setup, { event_id: "saved", status: "saved" });
+  assert.equal(await page.evaluate(() => sent.filter((m) => m.params?.name === "event_create").length), fromWidget ? 1 : 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+  if (!fromWidget) {
+    const remount = await mount(browser, width, "light");
+    await remount.page.evaluate(({ event, meta }) => show(event, meta), { event, meta });
+    await remount.f.getByText(/suggestions from when the event was created/i).waitFor();
+    assert.equal(await remount.page.evaluate(() => sent.filter((m) => m.params?.name === "saved_event_setup_open").length), 0);
+    await remount.click("Reload details");
+    await remount.page.waitForFunction(() => sent.some((m) => m.params?.name === "saved_event_setup_open"));
+    await remount.page.evaluate((view) => {
+      const request = sent.find((m) => m.params?.name === "saved_event_setup_open");
+      const current = { ...view, can_add_expected_cost: false, participants: view.participants.map((p) => ({ ...p, already_participating: true })) };
+      reply(request.id, { result: { _meta: { sneat_saved_event: current } } });
+    }, view);
+    await remount.f.getByRole("checkbox", { name: "Casey Lane Already participating", exact: true }).waitFor();
+    assert(await remount.f.getByRole("checkbox", { name: "Casey Lane Already participating", exact: true }).isDisabled());
+    assert.equal(await remount.f.getByLabel("Total amount").count(), 0);
+    assert.deepEqual(remount.errors, []);
+    await remount.page.close();
+  }
+}
+
+async function oldSavedEventHost(browser) {
+  const { page, f, errors } = await mount(browser, 320, "light", { message: {} });
+  await page.evaluate((sample) => show({ ...sample, time_zone: "Europe/Dublin" }, { sneat_saved_event: { create_token: "unsupported-host" } }), sample);
+  await f.getByText("Saved to Sneat").waitFor();
+  await f.getByText(/optional details are unavailable in this chat/i).waitFor();
+  assert.equal(await page.evaluate(() => sent.some((m) => m.params?.name?.startsWith("saved_event_setup_"))), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -758,6 +929,10 @@ async function upcoming(browser) {
     console.log("Paging preserves fresh dates, confirmed saves invalidate stale dates, and new calendars unlock");
     await upcoming(browser);
     console.log("Upcoming order, exact deduplication, and paging passed");
+    await savedSetup(browser, 320, false);
+    await savedSetup(browser, 768, true);
+    await oldSavedEventHost(browser);
+    console.log("Saved event setup passed for text, widget, and older hosts");
   } finally {
     await browser.close();
   }

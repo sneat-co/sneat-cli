@@ -271,7 +271,15 @@
       el("intro").textContent =
         "Review access for up to " + (data.offline ? "30 days" : "15 minutes") +
         ". Continue only if you started this connection.";
-      const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key]);
+      const setupOnly = data.saved_event_setup && !data.calendar;
+      const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key] ||
+        (key === "calendar" && setupOnly)).map((item) => {
+        if (item.key !== "calendar" || !data.saved_event_setup) return item;
+        const detail = "On eligible saved Family events, add participants with Contacts read and an expected cost. General read & write access is required.";
+        return setupOnly
+          ? { ...item, label: "Saved event details", write: "Add event details", detail }
+          : { ...item, detail: item.detail + " " + detail };
+      });
       const general = new Map(Object.entries(data.suggested_general_access || {}));
       const choices = new Map(enabled.map(({ key }) => [key, key === "spaces" ? general : new Map()]));
       let defaultID = "", choseDefault = false;
@@ -294,17 +302,23 @@
         node("strong", note, label + ". ");
         note.append(detail);
       }
-      if (data.client === "ChatGPT" && data.write && (data.contacts || data.calendar))
-        node("p", help, "In ChatGPT, review edits in the card and choose Save changes when you’re ready.");
+      if (data.client === "ChatGPT" && data.write && (data.contacts || data.calendar || data.saved_event_setup))
+        node("p", help, "In ChatGPT, review and save edits in the card when you’re ready.");
 
       const primary = enabled.filter(({ key }) => key === "spaces" || key === "contacts");
       const optional = enabled.filter(({ key }) => key !== "spaces" && key !== "contacts");
+      const setupChoices = new Map();
       function permission(parent, space, capability) {
         const { key, label, read, write } = capability;
         const levels = choices.get(key);
         const group = node("fieldset", parent);
         node("legend", group, label);
         group.setAttribute("aria-label", label + " for " + name(space));
+        let setupHelp;
+        if (setupOnly && key === "calendar") {
+          setupHelp = node("p", group, "Requires General access: Read & write.");
+          setupHelp.id = "saved-event-requirement-" + space.space_id;
+        }
         const segments = node("div", group);
         segments.className = "segmented";
         const options = [["", "No access"]];
@@ -318,6 +332,10 @@
           radio.name = key + "-" + space.space_id;
           radio.value = level;
           radio.checked = (levels.get(space.space_id) || "") === level;
+          if (setupHelp && level === "write") {
+            radio.setAttribute("aria-describedby", setupHelp.id);
+            setupChoices.set(space.space_id, { radio, group });
+          }
           node("span", option, text);
           radio.onchange = () => {
             if (level) levels.set(space.space_id, level);
@@ -333,12 +351,13 @@
         const access = node("div", section);
         access.className = "primary-permissions";
         for (const capability of primary) permission(access, space, capability);
-        if (optional.length) {
+        const spaceOptional = optional.filter(({ key }) => !setupOnly || key !== "calendar" || spaceKind(space) === "family");
+        if (spaceOptional.length) {
           const extra = node("details", section);
           extra.className = "optional-permissions";
           const summary = node("summary", extra, "More permissions");
           summary.setAttribute("aria-label", "More permissions for " + name(space));
-          for (const capability of optional) permission(extra, space, capability);
+          for (const capability of spaceOptional) permission(extra, space, capability);
         }
       }
       const suggested = data.spaces.filter((s) => general.has(s.space_id));
@@ -371,6 +390,13 @@
       button(actions, "Cancel", () => location.replace(data.cancel));
 
       function update(updateOptions = true) {
+        for (const [id, { radio, group }] of setupChoices) {
+          radio.disabled = general.get(id) !== "write";
+          if (radio.disabled && radio.checked) {
+            choices.get("calendar").delete(id);
+            group.querySelector('input[value=""]').checked = true;
+          }
+        }
         const eligible = data.spaces.filter((s) => general.has(s.space_id));
         const families = eligible.filter((s) => spaceKind(s) === "family");
         const personal = eligible.filter((s) => spaceKind(s) === "personal");
