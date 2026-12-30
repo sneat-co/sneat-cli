@@ -37,8 +37,15 @@ func TestHostedCalendarSpaceAndValidation(t *testing.T) {
 	client, _ := connect(t, Options{Hosted: true, HostedSavedEventAvailable: true, API: newFakeAPI(), KnownSpaces: []Space{
 		{ID: "f1", Type: "family", Title: "Sample Space", Access: "write"},
 	}})
-	if got := client.InitializeResult(); !strings.Contains(got.Instructions, "Do not call event_create again") {
-		t.Fatal(got.Instructions)
+	for _, text := range []string{
+		"Do not call event_create again",
+		"Who’s this for, and is there an expected cost? Pick people and add the total in the card.",
+		"ask only about missing fields whose event-specific saved_event_setup flags are true",
+		"Chat answers do not save details",
+	} {
+		if got := client.InitializeResult(); !strings.Contains(got.Instructions, text) {
+			t.Fatalf("expected saved-event guidance %q", text)
+		}
 	}
 	checkSpace := func(name string, input map[string]any) {
 		t.Helper()

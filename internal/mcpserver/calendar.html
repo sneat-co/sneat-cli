@@ -100,6 +100,23 @@
       .saved-event-setup .note {
         padding: 6px 0;
       }
+      .saved-event-setup .note:empty {
+        padding: 0;
+      }
+      .setup-people {
+        padding: 0;
+        margin: 8px 0 0;
+        border: 0;
+        min-width: 0;
+      }
+      .setup-people legend {
+        padding: 0;
+        font-weight: 650;
+      }
+      .setup-existing {
+        display: block;
+        font-weight: 400;
+      }
       .setup-person {
         display: flex;
         align-items: center;
@@ -130,6 +147,9 @@
       .setup-actions {
         justify-content: flex-end;
         margin-top: 8px;
+      }
+      .setup-actions[hidden] {
+        display: none;
       }
       h1,
       h2,
@@ -435,7 +455,8 @@
       /* calendarUpcoming */
       // Only speak the MCP Apps protocol to our embedding host. No cookies or network.
       const root = document.getElementById("root"),
-        waiting = new Map();
+        waiting = new Map(),
+        savedEventSetups = new Map();
       let seq = 0,
         origin,
         caps = {},
@@ -450,7 +471,6 @@
         created = false,
         draft = null,
         savedInCard = null,
-        savedEventSetup = null,
         message = "";
       function send(packet) {
         parent.postMessage(
@@ -530,7 +550,7 @@
             (dateOf(e.end) === d && (e.all_day || clock(e.end) !== "00:00")))
         );
       }
-      function showContext() {
+      function showContext(savedDetails) {
         if (!caps.updateModelContext) return;
         const selection = {
           space_id: args.space_id,
@@ -544,9 +564,9 @@
             start: picked.start,
             end: picked.end,
           });
-        ask("ui/update-model-context", {
-          structuredContent: { sneat_calendar_selection: selection },
-        }).catch(() => {});
+        const structuredContent = { sneat_calendar_selection: selection };
+        if (savedDetails) structuredContent.sneat_saved_event_setup = savedDetails;
+        ask("ui/update-model-context", { structuredContent }).catch(() => {});
       }
       function notice(text) {
         message = text;
@@ -609,7 +629,6 @@
           picked = null;
           created = false;
           savedInCard = null;
-          savedEventSetup = null;
           showContext();
         } catch {
           if (args === original)
@@ -652,8 +671,9 @@
       /* calendarSavedEvent */
       function detail() {
         const e = picked,
-          head = el("header");
-        if (!created) head.append(btn("‹ Week", () => selectEvent(null)));
+          head = el("header"),
+          setup = setupFor(e);
+        if (!created) head.append(setupLeaveButton("‹ Week", () => selectEvent(null), setup));
         head.append(
           el("div", "grow"),
           el(
@@ -661,7 +681,7 @@
             "badge",
             e.status === "cancelled"
               ? "Cancelled"
-              : created
+              : created || setup
                 ? "Saved to Sneat"
                 : "Event details",
           ),
@@ -697,10 +717,10 @@
           info.append(el("p", "note", "Part of a repeating event"));
         box.append(stamp, info);
         root.append(head, box);
-        if (created && setupIsCurrent(savedEventSetup)) root.append(renderSavedEventSetup(savedEventSetup));
+        if (setup) root.append(renderSavedEventSetup(setup));
         const foot = el("footer");
         if (created)
-          foot.append(btn("View week", () => loadDay(focusDay), "primary"));
+          foot.append(setupLeaveButton("View week", () => loadDay(focusDay), setup, setup ? "" : "primary"));
         if (e.link?.startsWith("https://sneat.app/space/"))
           foot.append(btn("Open in Sneat ↗", () => openEvent(e.link)));
         if (!created && page.happening_editor && e.event_id) {
@@ -866,10 +886,9 @@
           }
           return;
         }
-        if (!result.isError && setupIsCurrent(savedEventSetup) &&
-            result.structuredContent?.event_id === savedEventSetup.key.event_id &&
-            result._meta?.sneat_saved_event?.create_token === savedEventSetup.key.create_token)
-          return;
+        const existing = setupFor(picked), setupInit = result._meta?.sneat_saved_event;
+        if (!result.isError && existing && result.structuredContent?.event_id === existing.key.event_id &&
+            setupInit?.create_token === existing.key.create_token) return;
         page = result.structuredContent;
         agendaNeedsRefresh = false;
         message = "";
@@ -884,12 +903,13 @@
           (!page.events && !page.start)
         ) {
           page = null;
-          savedEventSetup = null;
           notice("No calendar to display. Check the response in chat.");
           return;
         }
         created = !page.events;
         if (created) picked = page;
+        if (created && !args.space_id && setupInit?.space_id)
+          args = { ...args, space_id: setupInit.space_id };
         focusDay = created ? dateOf(page.start) : args.from;
         if (!focusDay || !args.space_id) {
           root.textContent = "See the calendar details in chat.";
@@ -922,7 +942,7 @@
             draft = null;
             page = null;
             picked = null;
-            savedEventSetup = null;
+            savedEventSetups.clear();
             notice("Opening your calendar…");
           }
           args = incoming;

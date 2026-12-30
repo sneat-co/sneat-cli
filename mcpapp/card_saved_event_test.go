@@ -59,6 +59,11 @@ func savedFixture(t *testing.T) *savedEventFixture {
 			if err := a.Recheck(ctx, nil, false); err != nil {
 				return SavedEventView{}, err
 			}
+			for _, id := range a.ReviewContactIDs {
+				if id == "merged" {
+					return SavedEventView{}, ErrSavedEventMemberStale
+				}
+			}
 			return f.view, f.loadErr
 		},
 		Save: func(ctx context.Context, a SavedEventAccess, change SavedEventChange) error {
@@ -152,8 +157,11 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 		t.Fatal(hidden)
 	}
 	created := createSavedFixtureEvent(t, f, access, false)
-	token := savedCard[map[string]string](t, created)["create_token"]
-	if token == "" || f.sealed != 1 || created.IsError {
+	init := savedCard[savedEventCardInit](t, created)
+	token := init.Token
+	available := created.StructuredContent.(map[string]any)["saved_event_setup"]
+	if token == "" || init.SpaceID != "one" || init.View == nil || f.sealed != 1 || f.loads != 1 || created.IsError ||
+		!reflect.DeepEqual(available, map[string]any{"participants": true, "expected_cost": true}) {
 		t.Fatalf("failed to seal creation: %v", created)
 	}
 	assertPrivate := func(out *mcp.CallToolResult) {
@@ -168,7 +176,7 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 	assertPrivate(created)
 	key := SavedEventKey{SpaceID: "one", EventID: "event", CreateToken: token}
 	other := grantSavedEvent(t, f.c, "write", "write", "read")
-	if out := callCard(t, f.c, other, toolSavedEventOpen, key); !out.IsError || f.loads != 0 {
+	if out := callCard(t, f.c, other, toolSavedEventOpen, key); !out.IsError || f.loads != 1 {
 		t.Fatalf("different grant used create token: %v", out)
 	}
 	opened := callCard(t, f.c, access, toolSavedEventOpen, key)
@@ -178,6 +186,11 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 		t.Fatal(view)
 	}
 	change := SavedEventChange{SavedEventKey: key, Review: view.Review, RequestID: testSetupID, ContactIDs: []string{"north"}, ExpectedCost: &SavedEventExpectedCost{AmountMinor: 2105, Currency: "EUR"}}
+	merged := change
+	merged.ContactIDs = []string{"merged"}
+	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventReview, merged)); !result["member_stale"] || f.saves != 0 {
+		t.Fatal(result)
+	}
 	for _, ids := range [][]string{{"forged"}, {"south"}, {"north", "north"}} {
 		bad := change
 		bad.ContactIDs = ids
@@ -223,7 +236,7 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventSave, in)); !result["applied"] {
 		t.Fatal(result)
 	}
-	if replay := createSavedFixtureEvent(t, f, access, true); replay.IsError || replay.Meta[savedEventMeta] != nil || f.sealed != 2 {
+	if replay := createSavedFixtureEvent(t, f, access, true); replay.IsError || savedCard[savedEventCardInit](t, replay).Warning == "" || f.sealed != 2 {
 		t.Fatal(replay)
 	}
 	badCreate := callCard(t, f.c, access, "event_create", map[string]string{
@@ -255,15 +268,20 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 	f := savedFixture(t)
 	without := grantSavedEvent(t, f.c, "write", "", "")
-	if out := createSavedFixtureEvent(t, f, without, false); out.IsError || out.Meta[savedEventMeta] != nil || f.sealed != 0 {
+	if out := createSavedFixtureEvent(t, f, without, false); out.IsError || savedCard[savedEventCardInit](t, out).Warning == "" || f.sealed != 0 {
 		t.Fatal(out)
 	}
-	read := grantSavedEvent(t, f.c, "read", "write", "")
-	if got := requestTo(t, f.c, "/mcp", read, listTools, 200); strings.Contains(got, toolSavedEventOpen) {
-		t.Fatal("read-only grant advertised saved-event setup")
+	requestTo(t, f.c, "/mcp/consent", "browser", request{Query: query().Encode(), Spaces: map[string]string{"one": "read"}, Calendar: map[string]string{"one": "write"}}, 403)
+	if p := f.c.permissions(Grant{Scope: readScope + " " + writeScope, Spaces: map[string]string{"one": "read"}, Calendar: map[string]string{"one": "write"}}); len(p.savedEvents) != 0 {
+		t.Fatal("an existing read-only grant acquired setup access")
 	}
 	access := grantSavedEvent(t, f.c, "write", "write", "")
-	token := savedCard[map[string]string](t, createSavedFixtureEvent(t, f, access, false))["create_token"]
+	created := createSavedFixtureEvent(t, f, access, false)
+	init := savedCard[savedEventCardInit](t, created)
+	token := init.Token
+	if !init.View.ContactsRequired || !reflect.DeepEqual(created.StructuredContent.(map[string]any)["saved_event_setup"], map[string]any{"participants": false, "expected_cost": true}) {
+		t.Fatal(created)
+	}
 	key := SavedEventKey{SpaceID: "one", EventID: "event", CreateToken: token}
 	if out := callCard(t, f.c, access, toolSavedEventOpen, SavedEventKey{SpaceID: "one", EventID: "event", CreateToken: "invalid"}); !out.IsError {
 		t.Fatal(out)
@@ -280,6 +298,11 @@ func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 	change.ContactIDs = nil
 	change.ExpectedCost = &SavedEventExpectedCost{AmountMinor: 200, Currency: "GBP"}
 	f.loadErr = errors.New("synthetic lookup failure")
+	failed := createSavedFixtureEvent(t, f, access, false)
+	failure := savedCard[savedEventCardInit](t, failed)
+	if failure.Token == "" || failure.Warning == "" || failure.View != nil || failed.StructuredContent.(map[string]any)["saved_event_setup"] != nil {
+		t.Fatal(failed)
+	}
 	if out := callCard(t, f.c, access, toolSavedEventOpen, key); !out.IsError {
 		t.Fatal(out)
 	}
@@ -287,6 +310,11 @@ func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 		t.Fatal(out)
 	}
 	f.loadErr = nil
+	f.view.CanAddExpectedCost = false
+	if unavailable := createSavedFixtureEvent(t, f, access, false); unavailable.StructuredContent.(map[string]any)["saved_event_setup"] != nil {
+		t.Fatal(unavailable)
+	}
+	f.view.CanAddExpectedCost = true
 	change.Review.Version--
 	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventReview, change)); !result["stale"] {
 		t.Fatal(result)
@@ -305,10 +333,10 @@ func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 	id, bearer := splitToken(access, "a")
 	session := cardSession{key: f.c.connectionKey("sneat/saved-event/review/1/", id)}
 	expired := savedEventConfirmation{SavedEventChange: change, Proof: session.sign(toolSavedEventSave, change, time.Now().Add(-time.Hour))}
-	if out := callCard(t, f.c, access, toolSavedEventSave, expired); !out.IsError || f.saves != 0 {
-		t.Fatal(out)
+	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventSave, expired)); !result["expired"] || f.saves != 0 {
+		t.Fatal(result)
 	}
-	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventResult, expired)); result["applied"] || f.results != 1 {
+	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventResult, expired)); result["applied"] || result["can_retry"] || f.results != 1 {
 		t.Fatal(result)
 	}
 	grant, err := f.c.Store.Get(t.Context(), id)
@@ -346,5 +374,17 @@ func TestSavedEventConfirmationSnapshot(t *testing.T) {
 	change.ContactIDs[0] = "b"
 	if err := trusted.VerifyConfirmation(change); !errors.Is(err, errReview) {
 		t.Fatal("changed participant selection was accepted")
+	}
+}
+
+func TestSavedEventRequiresRecognizedCreateOutput(t *testing.T) {
+	f := savedFixture(t)
+	result := &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"event_id":""}`)}
+	original := json.RawMessage(`{"private-original-marker":true}`)
+	wrapper := f.c.savedEventCreateMetadata(cardSession{}, SavedEventAccess{}, testCreateID, &original, true)
+	wrapped := wrapper(func(context.Context, string, mcp.Request) (mcp.Result, error) { return result, nil })
+	out, err := wrapped(t.Context(), "tools/call", nil)
+	if err != nil || out != result || result.Meta[savedEventMeta] != nil || f.sealed != 0 {
+		t.Fatal(out, err)
 	}
 }

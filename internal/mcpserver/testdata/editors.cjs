@@ -319,6 +319,9 @@ async function testCalendar(browser, width) {
 }
 
 async function testConsent(browser, width) {
+  const setupOnly = width === 320,
+    calendarLabel = setupOnly ? "Saved event details" : "Happening editor",
+    calendarAccess = setupOnly ? "Add event details" : "View & edit happenings";
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const signIn = src("../../mcpapp/signin/sign-in.js");
   const hash = (script) => "sha256-" + createHash("sha256").update(script).digest("base64");
@@ -409,7 +412,7 @@ async function testConsent(browser, width) {
       });
       return json(query ? {
           client: "ChatGPT", spaces, suggested_general_access: { family: "write", personal: "write" },
-          write: true, debtus: true, contacts: true, calendar: true, budget: true,
+          write: true, debtus: true, contacts: true, calendar: !setupOnly, saved_event_setup: true, budget: true,
         }
         : { spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
     }
@@ -463,13 +466,20 @@ async function testConsent(browser, width) {
   await page.emulateMedia({ forcedColors: "none" });
   assert.equal(await page.getByText("Other Spaces (41)").evaluate((summary) => summary.parentElement.open), false);
   await page.getByText("What access includes", { exact: true }).click(timeout);
-  await wait(page.getByText(/agenda and happening details, including descriptions, even without general access/));
+  await wait(page.getByText(/add participants with Contacts read and an expected cost/));
+  if (!setupOnly) await wait(page.getByText(/agenda and happening details, including descriptions, even without general access/));
   await radio("Contacts", "No access").press("ArrowRight");
   assert.equal(await radio("Contacts", "Read names").isChecked(), true);
   await active(radio("Contacts", "Read names"));
   await radio("Contacts", "Read names").press("ArrowRight");
   await page.getByLabel("More permissions for Family · Home", { exact: true }).click(timeout);
-  for (const [name, access] of [["Debtus", "Read & record"], ["Happening editor", "View & edit happenings"], ["Budget", "Read summaries"]]) {
+  if (setupOnly) {
+    assert.equal(await radio(calendarLabel, calendarAccess, "Personal · Self").count(), 0);
+    await radio("General access", "Read only").check(timeout);
+    assert(await radio(calendarLabel, calendarAccess).isDisabled());
+    await radio("General access", "Read & write").check(timeout);
+  }
+  for (const [name, access] of [["Debtus", "Read & record"], [calendarLabel, calendarAccess], ["Budget", "Read summaries"]]) {
     assert.equal(await radio(name, "No access").isChecked(), true);
     await radio(name, access).check(timeout);
   }
@@ -482,7 +492,7 @@ async function testConsent(browser, width) {
   assert.equal(await approve.isEnabled(), true);
   await page.getByText("Review access for 2 Spaces", { exact: true }).click(timeout);
   await wait(page.getByText("Default Space · Personal · Self", { exact: true }));
-  await wait(page.getByText("General access · Read & write, Debtus · Read & record, Contacts · Read & edit, Happening editor · View & edit happenings, Budget · Read summaries", { exact: false }));
+  await wait(page.getByText(`General access · Read & write, Debtus · Read & record, Contacts · Read & edit, ${calendarLabel} · ${calendarAccess}, Budget · Read summaries`, { exact: false }));
   assert.equal(posted, undefined);
   await noOverflow(page.locator("html"));
   await approve.click(timeout);

@@ -99,9 +99,16 @@ type listItemsSetDoneOutput struct {
 
 type eventCreateOutput struct {
 	CreatedEvent
-	Link       string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
-	Access     string `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
-	SpaceTitle string `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
+	Link            string                       `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Access          string                       `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
+	SpaceTitle      string                       `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
+	SavedEventSetup *SavedEventSetupAvailability `json:"saved_event_setup,omitempty" jsonschema:"Which optional fields the event card can accept. Omitted if neither is available."`
+}
+
+// SavedEventSetupAvailability is the model-visible summary of available card fields.
+type SavedEventSetupAvailability struct {
+	Participants bool `json:"participants"`
+	ExpectedCost bool `json:"expected_cost"`
 }
 
 // The hints say what a tool can do at worst. No tool reaches beyond Sneat.

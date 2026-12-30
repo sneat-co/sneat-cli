@@ -37,23 +37,26 @@ type savedEventReviewCard struct {
 }
 
 func (c Config) registerSavedEventCards(m *mcp.Server, transport *localTransport, grantID, bearer string, grant Grant, permissions grantedAccess, in requestedTool, selected []Space) {
-	if len(permissions.savedEvents) == 0 {
-		return
-	}
 	session := cardSession{owner: grant.Owner, key: c.connectionKey("sneat/saved-event/review/1/", grantID)}
-	if len(selected) == 1 && selected[0].Type == "family" && permissions.savedEvents[selected[0].ID] == "write" {
+	if len(selected) == 1 && selected[0].Type == "family" {
 		session.space = selected[0]
 	}
 	access := SavedEventAccess{Owner: grant.Owner, SpaceID: session.space.ID, ContactsRead: session.space.Contacts != ""}
 	access.Recheck = func(ctx context.Context, tx dal.ReadTransaction, requireContacts bool) error {
 		return c.recheckSavedEventGrant(ctx, tx, grantID, bearer, grant, access.SpaceID, requireContacts)
 	}
-	registerSavedEventTools(m, session, access, c.SavedEvents)
-	if in.Name == "event_create" && access.SpaceID != "" {
+	if len(permissions.savedEvents) != 0 {
+		toolAccess := access
+		if permissions.savedEvents[access.SpaceID] != "write" {
+			toolAccess.SpaceID = ""
+		}
+		registerSavedEventTools(m, session, toolAccess, c.SavedEvents)
+	}
+	if c.savedEventsReady() && in.Name == "event_create" && access.SpaceID != "" {
 		var original json.RawMessage
 		transport.createResponse = &original
 		operation, _ := in.Arguments.Other["operation_id"].(string)
-		m.AddReceivingMiddleware(c.savedEventCreateMetadata(session, access, operation, &original))
+		m.AddReceivingMiddleware(c.savedEventCreateMetadata(session, access, operation, &original, permissions.savedEvents[access.SpaceID] == "write"))
 	}
 }
 
@@ -81,7 +84,14 @@ func (c Config) recheckSavedEventGrant(ctx context.Context, tx dal.ReadTransacti
 	return nil
 }
 
-func (c Config) savedEventCreateMetadata(session cardSession, access SavedEventAccess, operation string, original *json.RawMessage) mcp.Middleware {
+type savedEventCardInit struct {
+	SpaceID string          `json:"space_id"`
+	Token   string          `json:"create_token,omitempty"`
+	Warning string          `json:"warning,omitempty"`
+	View    *SavedEventView `json:"view,omitempty"`
+}
+
+func (c Config) savedEventCreateMetadata(session cardSession, access SavedEventAccess, operation string, original *json.RawMessage, allowed bool) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			result, err := next(ctx, method, req)
@@ -89,17 +99,73 @@ func (c Config) savedEventCreateMetadata(session cardSession, access SavedEventA
 			if err != nil || call == nil || call.IsError || method != "tools/call" || len(*original) == 0 || !savedEventRequestID.MatchString(operation) {
 				return result, err
 			}
-			token, sealErr := c.SavedEvents.SealCreate(ctx, access.Owner, access.SpaceID, operation, *original)
-			if sealErr == nil && token != "" {
-				if call.Meta == nil {
-					call.Meta = mcp.Meta{}
-				}
-				proof := session.signature(savedEventMeta, []string{access.SpaceID, token}, "0")
-				call.Meta[savedEventMeta] = map[string]string{"create_token": token + "." + proof}
+			raw, _ := call.StructuredContent.(json.RawMessage)
+			var content map[string]json.RawMessage
+			var eventID string
+			if json.Unmarshal(raw, &content) != nil || json.Unmarshal(content["event_id"], &eventID) != nil || eventID == "" {
+				return result, nil
 			}
+			init := c.prepareSavedEventCard(ctx, session, access, eventID, operation, *original, allowed)
+			if call.Meta == nil {
+				call.Meta = mcp.Meta{}
+			}
+			call.Meta[savedEventMeta] = init
+			attachSavedEventAvailability(call, content, init.View)
 			return result, nil
 		}
 	}
+}
+
+func (c Config) prepareSavedEventCard(ctx context.Context, session cardSession, access SavedEventAccess, eventID, operation string, original json.RawMessage, allowed bool) savedEventCardInit {
+	init := savedEventCardInit{SpaceID: access.SpaceID}
+	if !allowed {
+		init.Warning = "Optional event details require Calendar editing access for this Family Space. Enable it in Connected assistants, or open the event in Sneat."
+		return init
+	}
+	token, err := c.SavedEvents.SealCreate(ctx, access.Owner, access.SpaceID, operation, original)
+	if err != nil || token == "" {
+		init.Warning = "Optional details are unavailable for this saved event. Open it in Sneat to add details."
+		return init
+	}
+	init.Token = token + "." + session.signature(savedEventMeta, []string{access.SpaceID, token}, "0")
+	key := SavedEventKey{SpaceID: access.SpaceID, EventID: eventID, CreateToken: token}
+	view, err := c.SavedEvents.Load(ctx, access.withCreateToken(token), key)
+	if err != nil {
+		init.Warning = "Optional details are temporarily unavailable. Reload the details or open the event in Sneat."
+		return init
+	}
+	init.View = cleanSavedEventView(view, access.ContactsRead)
+	return init
+}
+
+func attachSavedEventAvailability(call *mcp.CallToolResult, content map[string]json.RawMessage, view *SavedEventView) {
+	if view == nil {
+		return
+	}
+	available := mcpserver.SavedEventSetupAvailability{
+		Participants: slices.ContainsFunc(view.Participants, func(p SavedEventParticipant) bool { return !p.AlreadyParticipating }),
+		ExpectedCost: view.CanAddExpectedCost && !view.Series,
+	}
+	if !available.Participants && !available.ExpectedCost {
+		return
+	}
+	// The signal contains only booleans. Keep the legacy text JSON in sync.
+	field, _ := json.Marshal(available)
+	content["saved_event_setup"] = field
+	raw, _ := json.Marshal(content)
+	call.StructuredContent = json.RawMessage(raw)
+	call.Content = []mcp.Content{&mcp.TextContent{Text: string(raw)}}
+}
+
+func cleanSavedEventView(view SavedEventView, contacts bool) *SavedEventView {
+	view.ContactsRequired = !contacts
+	if !contacts {
+		view.Participants = nil
+	}
+	if view.Estimate != nil && (view.Series || view.Estimate.LocalStartDate != view.LocalStartDate || !validExpectedCost(view.Estimate.SavedEventExpectedCost)) {
+		view.Estimate = nil
+	}
+	return &view
 }
 
 func addSavedEventTool[In any](m *mcp.Server, name, title string, write bool, call func(context.Context, In) (*mcp.CallToolResult, error)) {
@@ -123,13 +189,7 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if err != nil {
 			return nil, errLoad
 		}
-		if !access.ContactsRead {
-			view.Participants = nil
-		}
-		if view.Estimate != nil && (view.Series || view.Estimate.LocalStartDate != view.LocalStartDate || !validExpectedCost(view.Estimate.SavedEventExpectedCost)) {
-			view.Estimate = nil
-		}
-		return savedEventResult("Optional setup for the saved event is ready in the card.", view), nil
+		return savedEventResult("Optional setup for the saved event is ready in the card.", cleanSavedEventView(view, access.ContactsRead)), nil
 	})
 	addSavedEventTool(m, toolSavedEventReview, "Review saved event setup", false, func(ctx context.Context, change SavedEventChange) (*mcp.CallToolResult, error) {
 		trusted, allowed := savedEventKey(session, access, change.SavedEventKey, change.ContactIDs)
@@ -139,7 +199,16 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if !validSavedEventChange(change) {
 			return nil, errPreview
 		}
-		view, err := service.Load(ctx, access.withCreateToken(trusted.CreateToken), trusted)
+		slices.Sort(change.ContactIDs)
+		if len(slices.Compact(slices.Clone(change.ContactIDs))) != len(change.ContactIDs) {
+			return nil, errPreview
+		}
+		reviewAccess := access.withCreateToken(trusted.CreateToken)
+		reviewAccess.ReviewContactIDs = slices.Clone(change.ContactIDs)
+		view, err := service.Load(ctx, reviewAccess, trusted)
+		if errors.Is(err, ErrSavedEventMemberStale) {
+			return savedEventResult("A selected family member is no longer eligible. Reload or change your selection.", map[string]bool{"member_stale": true}), nil
+		}
 		if err != nil {
 			return nil, errLoad
 		}
@@ -158,7 +227,6 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if limit := now.Add(reviewTTL); limit.Before(change.Review.ExpiresAt) {
 			change.Review.ExpiresAt = limit
 		}
-		slices.Sort(change.ContactIDs)
 		confirmation := savedEventConfirmation{SavedEventChange: change, Proof: session.sign(toolSavedEventSave, change, now)}
 		return savedEventResult("Review the optional changes in the card before saving.", savedEventReviewCard{Confirmation: confirmation, Names: names}), nil
 	})
@@ -168,8 +236,12 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 			return nil, errAccess
 		}
 		now := time.Now()
-		if !session.validates(toolSavedEventSave, in.SavedEventChange, in.Proof, now) || !now.Before(in.Review.ExpiresAt) {
+		until, verified := session.reviewProofExpiry(toolSavedEventSave, in.SavedEventChange, in.Proof)
+		if !verified {
 			return nil, errReview
+		}
+		if !now.Before(until) || !now.Before(in.Review.ExpiresAt) {
+			return savedEventResult("This review expired. Reload and review the current options.", map[string]bool{"expired": true}), nil
 		}
 		in.SavedEventKey = trusted
 		if err := service.Save(ctx, access.withConfirmation(in.SavedEventChange), in.SavedEventChange); err != nil {
@@ -185,7 +257,8 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if !allowed {
 			return nil, errAccess
 		}
-		if _, ok := session.reviewProofExpiry(toolSavedEventSave, in.SavedEventChange, in.Proof); !ok {
+		until, ok := session.reviewProofExpiry(toolSavedEventSave, in.SavedEventChange, in.Proof)
+		if !ok {
 			return nil, errReview
 		}
 		in.SavedEventKey = trusted
@@ -193,7 +266,8 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if err != nil {
 			return nil, errLoad
 		}
-		return savedEventResult("Event setup result checked.", map[string]bool{"applied": applied}), nil
+		now := time.Now()
+		return savedEventResult("Event setup result checked.", map[string]bool{"applied": applied, "can_retry": !applied && now.Before(until) && now.Before(in.Review.ExpiresAt)}), nil
 	})
 }
 

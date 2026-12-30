@@ -12,6 +12,9 @@ import (
 // ErrEditStale is the adapter's signal that the reviewed revision has changed.
 var ErrEditStale = errors.New("the item changed; reload it and review again")
 
+// ErrSavedEventMemberStale signals that a selected family member is no longer eligible.
+var ErrSavedEventMemberStale = errors.New("a selected family member is no longer eligible")
+
 // ContactService binds the host's Space-scoped contact profile operations.
 // Save must use a transaction that rechecks membership and expectedRevision.
 type ContactService struct {
@@ -87,7 +90,10 @@ type HappeningPatch struct {
 
 // SavedEventService enriches an already saved event through the host's keyed
 // Calendarius operations. SealCreate accepts only the original create response.
+// Load offers only active family members visible with Contacts read. Member
+// contacts with linked accounts must still be active members of this Space.
 // Save and Result must recheck the grant and membership in the transaction.
+// Save revalidates every selected member there before adding a participant.
 // Result reads only the receipt and reports whether the exact change applied.
 type SavedEventService struct {
 	SealCreate func(ctx context.Context, owner, spaceID, requestID string, response json.RawMessage) (string, error)
@@ -102,7 +108,10 @@ type SavedEventAccess struct {
 	Owner        string
 	SpaceID      string
 	ContactsRead bool
-	Recheck      func(ctx context.Context, tx dal.ReadTransaction, requireContacts bool) error
+	// ReviewContactIDs is ephemeral and populated only for a review Load.
+	// Validate these selected contacts in the existing keyed transaction.
+	ReviewContactIDs []string
+	Recheck          func(ctx context.Context, tx dal.ReadTransaction, requireContacts bool) error
 	// VerifyCreateToken accepts only the token authenticated for this call.
 	VerifyCreateToken func(string) error
 	// VerifyConfirmation is set for Save and Result. Invoke it with the
@@ -116,6 +125,8 @@ type SavedEventKey struct {
 	CreateToken string `json:"create_token"`
 }
 
+// SavedEventParticipant represents an eligible active family member, including
+// an unlinked contact with the family-membership role.
 type SavedEventParticipant struct {
 	ContactID            string `json:"contact_id"`
 	DisplayName          string `json:"display_name"`
@@ -134,6 +145,7 @@ type SavedEventView struct {
 	LocalStartDate     string                  `json:"local_start_date"`
 	Series             bool                    `json:"series,omitempty"`
 	CanAddExpectedCost bool                    `json:"can_add_expected_cost,omitempty"`
+	ContactsRequired   bool                    `json:"contacts_required,omitempty"`
 	Participants       []SavedEventParticipant `json:"participants,omitempty"`
 	Review             SavedEventReview        `json:"review"`
 	Estimate           *SavedEventEstimate     `json:"estimate,omitempty"`

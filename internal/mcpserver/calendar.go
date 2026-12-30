@@ -9,7 +9,7 @@ import (
 )
 
 // Changing the resource URI invalidates cached views in hosts.
-const calendarURI = "ui://sneat/calendar-7.html"
+const calendarURI = "ui://sneat/calendar-8.html"
 
 // CalendarURI lets hosted app-only tools link to the saved-event card.
 const CalendarURI = calendarURI

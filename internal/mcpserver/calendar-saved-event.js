@@ -1,21 +1,33 @@
+function setupFor(event, space = args.space_id) {
+  return savedEventSetups.get(JSON.stringify([space, event?.event_id]));
+}
+
 function beginSavedEventSetup(result, event) {
-  const token = result?._meta?.sneat_saved_event?.create_token;
-  if (!event?.event_id || !args.space_id || !caps.serverTools || !token) {
-    savedEventSetup = null;
-    return;
-  }
-  if (setupIsCurrent(savedEventSetup) && savedEventSetup.key.create_token === token) return;
+  const init = result?._meta?.sneat_saved_event,
+    space = init?.space_id || args.space_id;
+  if (!event?.event_id || !space || !init || (args.space_id && args.space_id !== space)) return;
+  const previous = setupFor(event, space);
+  if (previous && previous.key.create_token === init.create_token) return;
   const state = {
-    key: { event_id: event.event_id, space_id: args.space_id, create_token: token },
+    key: { event_id: event.event_id, space_id: space, create_token: init.create_token },
     mode: "loading", selected: new Set(), amount: "", currency: "", note: "",
   };
-  savedEventSetup = state;
-  queueMicrotask(() => loadSavedEventSetup(state));
+  savedEventSetups.set(JSON.stringify([space, event.event_id]), state);
+  if (!caps.serverTools || !init.create_token) {
+    state.mode = "plain";
+    state.note = init.warning || "Optional details are unavailable in this chat. Open this saved event in Sneat to add them.";
+  } else if (init.view) {
+    applySavedEventView(state, init.view, "edit");
+  } else if (init.warning) {
+    state.mode = "unavailable";
+    state.note = init.warning;
+  } else {
+    queueMicrotask(() => loadSavedEventSetup(state));
+  }
 }
 
 function setupIsCurrent(state) {
-  return state && state === savedEventSetup && created &&
-    picked?.event_id === state.key.event_id && args.space_id === state.key.space_id;
+  return state && setupFor(picked) === state;
 }
 
 async function setupCall(operation, args) {
@@ -25,36 +37,47 @@ async function setupCall(operation, args) {
   return view;
 }
 
-function refreshSavedEventSetup(state, focus) {
+function refreshSavedEventSetup(state, target) {
   if (!setupIsCurrent(state)) return;
-  const old = root.querySelector(".saved-event-setup"),
-    next = renderSavedEventSetup(state);
-  old?.replaceWith(next);
-  if (focus) next.querySelector(focus)?.focus({ preventScroll: true });
+  const section = root.querySelector(".saved-event-setup");
+  if (!section) return;
+  const hadFocus = section.contains(document.activeElement);
+  updateSavedEventSetup(section, state);
+  if (hadFocus && (target || !section.contains(document.activeElement)))
+    (section.querySelector(target || "h2") || section.querySelector("h2")).focus({ preventScroll: true });
+  for (const control of root.querySelectorAll("[data-setup-leave]")) control.disabled = Boolean(state.pending);
 }
 
-async function loadSavedEventSetup(state, done = false, focus = false) {
+function applySavedEventView(state, view, mode) {
+  state.view = view;
+  const eligible = new Set((view.participants || []).filter((p) => !p.already_participating).map((p) => p.contact_id));
+  state.selected = new Set([...state.selected].filter((id) => eligible.has(id)));
+  if (!view.can_add_expected_cost || view.series) {
+    state.amount = "";
+    state.currency = "";
+  }
+  state.mode = mode;
+  state.canReload = false;
+  state.note = "";
+}
+
+async function loadSavedEventSetup(state, mode = "edit") {
   if (!setupIsCurrent(state) || state.pending) return;
   state.pending = true;
-  if (!done) state.mode = "loading";
+  if (mode === "edit") state.mode = "loading";
   refreshSavedEventSetup(state);
   try {
     const view = await setupCall("open", state.key);
     if (!setupIsCurrent(state)) return;
-    state.view = view;
-    const eligible = new Set((view.participants || []).filter((p) => !p.already_participating).map((p) => p.contact_id));
-    state.selected = new Set([...state.selected].filter((id) => eligible.has(id)));
-    if (!view.can_add_expected_cost || view.series) {
-      state.amount = "";
-      state.currency = "";
-    }
-    state.mode = done ? "done" : "edit";
-    state.note = "";
+    const note = state.note;
+    applySavedEventView(state, view, mode);
+    if (mode === "uncertain") state.note = note;
   } catch {
-    if (!done) state.mode = "unavailable";
+    if (mode === "edit") state.mode = "unavailable";
+    if (mode === "uncertain") state.note = "Details could not be reloaded. Their save is still unconfirmed. Your event is saved.";
   } finally {
     state.pending = false;
-    refreshSavedEventSetup(state, focus ? "h2" : "");
+    refreshSavedEventSetup(state);
   }
 }
 
@@ -67,8 +90,14 @@ function setupCost(state) {
   if (!state.amount.trim() && !state.currency) return;
   const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(state.amount.trim()),
     minor = match ? Number(match[1] + (match[2] || "").padEnd(2, "0")) : 0;
-  if (minor <= 0 || !Number.isSafeInteger(minor) || !["EUR", "GBP", "USD"].includes(state.currency))
-    throw Error("Enter a positive total with up to two decimals and choose its currency.");
+  if (minor <= 0 || !Number.isSafeInteger(minor)) {
+    state.invalid = "amount";
+    throw Error("Enter a positive total with up to two decimals.");
+  }
+  if (!["EUR", "GBP", "USD"].includes(state.currency)) {
+    state.invalid = "currency";
+    throw Error("Choose its currency.");
+  }
   return { amount_minor: minor, currency: state.currency };
 }
 
@@ -78,12 +107,33 @@ function settingField(label, field) {
   return node;
 }
 
-function savedEventForm(section, actions, state) {
+function canAddSetupCost(view) {
+  return view?.can_add_expected_cost && !view.series;
+}
+
+function hasSetupOptions(view) {
+  return canAddSetupCost(view) || (view?.participants || []).some((p) => !p.already_participating);
+}
+
+function editingSetup(state, field, target, update) {
+  state[field] = target.value;
+  if (state.invalid === field) {
+    state.invalid = "";
+    state.note = "";
+    target.removeAttribute("aria-invalid");
+    target.removeAttribute("aria-describedby");
+    target.closest(".saved-event-setup").querySelector("[role=status]").textContent = "";
+  }
+  update();
+}
+
+function savedEventForm(fields, actions, state) {
   const people = state.view.participants || [];
   let review;
   const update = () => { review.disabled = !state.selected.size && !state.amount.trim() && !state.currency; };
   if (people.length) {
-    section.append(el("h3", "", "Participants"));
+    const group = el("fieldset", "setup-people");
+    group.append(el("legend", "", "Participants"));
     for (const p of people) {
       const input = el("input");
       input.type = "checkbox";
@@ -94,69 +144,124 @@ function savedEventForm(section, actions, state) {
         else state.selected.delete(p.contact_id);
         update();
       };
-      const label = el("label", "setup-person");
-      label.append(input, el("span", "", p.display_name));
-      section.append(label);
+      const label = el("label", "setup-person"), name = el("span", "", p.display_name);
+      if (p.already_participating) name.append(el("small", "setup-existing", "Already participating"));
+      label.append(input, name);
+      group.append(label);
     }
+    fields.append(group);
   }
-  if (state.view.can_add_expected_cost && !state.view.series) {
-    section.append(el("h3", "", "Expected cost"), el("p", "hint", "Optional total for this occurrence."));
+  if (state.view.contacts_required)
+    fields.append(el("p", "note", "Enable Contacts read for this Family Space in Connected assistants to add participants."));
+  if (canAddSetupCost(state.view)) {
+    fields.append(el("h3", "", "Expected cost"), el("p", "hint", "Optional total for this occurrence."));
     const pair = el("div", "setup-cost"),
       amount = el("input"), currency = el("select");
     amount.inputMode = "decimal";
     amount.maxLength = 21;
     amount.value = state.amount;
+    amount.dataset.setupField = "amount";
     currency.setAttribute("aria-label", "Currency");
+    currency.dataset.setupField = "currency";
     for (const code of ["", "EUR", "GBP", "USD"]) {
       const option = el("option", "", code || "Choose currency");
       option.value = code;
       currency.append(option);
     }
     currency.value = state.currency;
-    amount.oninput = () => { state.amount = amount.value; update(); };
-    currency.onchange = () => { state.currency = currency.value; update(); };
+    if (state.invalid) {
+      const field = state.invalid === "amount" ? amount : currency;
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", "saved-event-setup-status");
+    }
+    amount.oninput = () => editingSetup(state, "amount", amount, update);
+    currency.onchange = () => editingSetup(state, "currency", currency, update);
     pair.append(settingField("Total amount", amount), settingField("Currency", currency));
-    section.append(pair);
+    fields.append(pair);
   }
-  actions.append(btn("Skip", () => { state.mode = "skipped"; refreshSavedEventSetup(state, "h2"); }));
-  if (people.some((p) => !p.already_participating) || state.view.can_add_expected_cost && !state.view.series) {
-    review = btn("Review details", () => reviewSavedEventSetup(state), "primary");
-    actions.append(review);
-    update();
+  if (state.canReload) actions.append(btn("Reload details", () => loadSavedEventSetup(state)));
+  if (!hasSetupOptions(state.view)) {
+    if (!state.view.contacts_required && !people.length && !state.view.estimate)
+      fields.append(el("p", "note", "There are no optional details to add to this saved event."));
+    return;
   }
+  actions.append(btn("Skip", () => { state.mode = "skipped"; refreshSavedEventSetup(state); }));
+  review = btn("Review details", () => reviewSavedEventSetup(state), "primary");
+  actions.append(review);
+  update();
+}
+
+function setupLeaveButton(label, action, state, cls = "") {
+  if (!state) return btn(label, action, cls);
+  const button = btn(label, () => {
+    if (state.pending) return;
+    const hasDraft = state.mode === "uncertain" || state.mode === "paused" || state.mode === "review" ||
+      (state.mode === "edit" && (state.selected.size || state.amount || state.currency));
+    if (!hasDraft) { action(); return; }
+    state.leave = action;
+    refreshSavedEventSetup(state, "h2");
+    root.querySelector(".saved-event-setup h2")?.focus({ preventScroll: true });
+  }, cls);
+  button.dataset.setupLeave = "";
+  button.disabled ||= Boolean(state.pending);
+  return button;
 }
 
 function renderSavedEventSetup(state) {
   const section = el("section", "saved-event-setup"),
-    heading = el("h2", "", state.mode === "review" ? "Review event details" : "Optional event details"),
-    actions = el("div", "row setup-actions");
+    heading = el("h2"), status = el("p", "note");
   heading.tabIndex = -1;
-  section.append(heading);
+  status.id = "saved-event-setup-status";
+  status.role = "status";
+  section.append(heading, el("div", "setup-fields"), status, el("div", "row setup-actions"));
+  updateSavedEventSetup(section, state);
+  return section;
+}
+
+function updateSavedEventSetup(section, state) {
+  const heading = section.querySelector("h2"), fields = section.querySelector(".setup-fields"),
+    status = section.querySelector("[role=status]"), actions = section.querySelector(".setup-actions");
+  heading.textContent = state.mode === "review" ? "Review event details" : "Optional event details";
+  fields.replaceChildren();
+  actions.replaceChildren();
   if (state.view?.estimate)
-    section.append(el("p", "note", "Expected cost · " + setupMoney(state.view.estimate)));
-  if (state.mode === "edit") {
-    savedEventForm(section, actions, state);
+    fields.append(el("p", "note", "Expected cost · " + setupMoney(state.view.estimate)));
+  if (state.leave) {
+    actions.append(btn("Stay here", () => { state.leave = null; refreshSavedEventSetup(state); }), btn("Leave details", () => {
+      const go = state.leave;
+      state.leave = null;
+      go();
+    }));
+  } else if (state.mode === "edit") {
+    savedEventForm(fields, actions, state);
   } else if (state.mode === "review") {
-    const review = state.review,
-      cost = review.confirmation.expected_cost;
+    const review = state.review, cost = review.confirmation.expected_cost;
     if (review.names?.length)
-      section.append(el("h3", "", "Add participants"), el("p", "", review.names.join(", ")));
-    if (cost)
-      section.append(el("h3", "", "Expected total"), el("p", "", setupMoney(cost)));
+      fields.append(el("h3", "", "Add participants"), el("p", "", review.names.join(", ")));
+    if (cost) fields.append(el("h3", "", "Expected total"), el("p", "", setupMoney(cost)));
     actions.append(btn("Edit", () => {
       state.mode = "edit";
-      refreshSavedEventSetup(state, "h2");
+      refreshSavedEventSetup(state);
     }), btn("Save details", () => saveSavedEventSetup(state), "primary"));
   } else if (state.mode === "uncertain") {
-    actions.append(btn("Check save", () => checkSavedEventSetup(state)));
-    if (state.receiptMissing && Date.now() < Date.parse(state.review.confirmation.review.expires_at))
+    actions.append(btn("Check save", () => checkSavedEventSetup(state)),
+      btn("Reload details", () => loadSavedEventSetup(state, "uncertain")),
+      btn("Close details", () => { state.mode = "paused"; refreshSavedEventSetup(state); }));
+    if (state.canRetry)
       actions.append(btn("Retry save", () => saveSavedEventSetup(state), "primary"));
     else if (state.receiptMissing)
-      actions.append(btn("Review again", () => loadSavedEventSetup(state, false, true), "primary"));
+      actions.append(btn("Review again", () => loadSavedEventSetup(state), "primary"));
+  } else if (state.mode === "paused") {
+    actions.append(btn("Resume checking", () => { state.mode = "uncertain"; refreshSavedEventSetup(state); }));
   } else if (state.mode === "stale" || state.mode === "unavailable") {
-    actions.append(btn("Reload details", () => loadSavedEventSetup(state, false, true)));
+    actions.append(btn("Reload details", () => loadSavedEventSetup(state)));
   } else if (state.mode === "skipped") {
-    actions.append(btn("Add event details", () => loadSavedEventSetup(state, false, true)));
+    actions.append(btn("Add event details", () => loadSavedEventSetup(state)));
+  } else if (state.mode === "done") {
+    if (state.savedNames?.length)
+      fields.append(el("h3", "", "Participants added"), el("p", "", state.savedNames.join(", ")));
+    if (hasSetupOptions(state.view) && !state.pending)
+      actions.append(btn("Add more details", () => loadSavedEventSetup(state)));
   }
   const messages = {
     loading: "Loading options…",
@@ -164,28 +269,22 @@ function renderSavedEventSetup(state) {
     unavailable: "Optional details are unavailable. Your event is saved.",
     done: "Event details saved.",
   };
-  const status = state.note || messages[state.mode];
-  if (status) {
-    const p = el("p", "note", status);
-    p.role = "status";
-    section.append(p);
-  }
-  if (state.pending) for (const control of section.querySelectorAll("input,select")) control.disabled = true;
-  if (actions.childElementCount) {
-    if (state.pending) for (const control of actions.children) control.disabled = true;
-    section.append(actions);
-  }
-  return section;
+  const text = state.leave ? "Your event is saved. Return to this event to continue the optional details or check their save." :
+    state.note || messages[state.mode] || "";
+  if (status.textContent !== text) status.textContent = text;
+  actions.hidden = !actions.childElementCount;
+  if (state.pending) for (const control of section.querySelectorAll("input,select,button")) control.disabled = true;
 }
 
 async function reviewSavedEventSetup(state) {
   if (!setupIsCurrent(state) || state.pending) return;
   let cost;
+  state.invalid = "";
   try {
     cost = setupCost(state);
   } catch (error) {
     state.note = error.message;
-    refreshSavedEventSetup(state, "[inputmode=decimal]");
+    refreshSavedEventSetup(state, `[data-setup-field="${state.invalid}"]`);
     return;
   }
   state.pending = true;
@@ -195,51 +294,52 @@ async function reviewSavedEventSetup(state) {
     const request = { ...state.key, review: state.view.review, request_id: draftOperationID(), contact_ids: [...state.selected] };
     if (cost) request.expected_cost = cost;
     const review = await setupCall("review", request);
-    state.review = review;
-    state.mode = review.stale ? "stale" : "review";
-    state.note = "";
+    if (review.member_stale) {
+      state.canReload = true;
+      state.note = "A selected family member is no longer eligible. Reload the details or change your selection.";
+    } else {
+      state.review = review;
+      state.mode = review.stale ? "stale" : "review";
+      state.note = "";
+    }
   } catch {
-    state.note = "Could not review these details. Check your choices or reload the card.";
+    state.canReload = true;
+    state.note = "Could not review these details. Check your choices or reload the details.";
   } finally {
     state.pending = false;
-    refreshSavedEventSetup(state, "h2");
+    refreshSavedEventSetup(state);
   }
 }
 
 async function saveSavedEventSetup(state) {
-  if (!setupIsCurrent(state) || state.pending) return;
-  if (Date.now() >= Date.parse(state.review.confirmation.review.expires_at)) {
-    state.mode = "stale";
-    state.note = "This review expired. Reload the options and review them again.";
-    refreshSavedEventSetup(state, "h2");
-    return;
-  }
-  await finishSavedEventSetup(state, "save");
+  if (setupIsCurrent(state) && !state.pending) await finishSavedEventSetup(state, "save");
 }
 
 async function checkSavedEventSetup(state) {
-  if (!setupIsCurrent(state) || state.pending) return;
-  await finishSavedEventSetup(state, "result");
+  if (setupIsCurrent(state) && !state.pending) await finishSavedEventSetup(state, "result");
 }
 
 async function finishSavedEventSetup(state, operation) {
   state.pending = true;
   state.receiptMissing = false;
+  state.canRetry = false;
   state.note = operation === "save" ? "Saving event details…" : "Checking the save…";
   refreshSavedEventSetup(state);
   try {
     const result = await setupCall(operation, state.review.confirmation);
     if (result.applied) {
+      state.savedNames = [...new Set([...(state.savedNames || []), ...(state.review.names || [])])];
       state.mode = "done";
       state.note = "";
-    } else if (result.stale) {
+      if (setupIsCurrent(state)) showContext({ event_id: state.key.event_id, status: "saved" });
+    } else if (result.stale || result.expired) {
       state.mode = "stale";
-      state.note = "";
+      state.note = result.expired ? "This review expired. Reload the options and review them again." : "";
     } else if (operation === "result") {
       state.receiptMissing = true;
-      state.note = Date.now() < Date.parse(state.review.confirmation.review.expires_at)
-        ? "No saved change was found. You can retry these reviewed details."
-        : "No saved change was found and this review expired. Review the current options again.";
+      state.canRetry = result.can_retry === true;
+      state.note = state.canRetry ? "No saved change was found. You can retry these reviewed details." :
+        "No saved change was found and this review expired. Review the current options again.";
     } else {
       throw Error("Unconfirmed save");
     }
@@ -248,7 +348,7 @@ async function finishSavedEventSetup(state, operation) {
     state.note = "The details save is unconfirmed. Check the save before retrying. Your event is saved.";
   } finally {
     state.pending = false;
-    refreshSavedEventSetup(state, "h2");
+    refreshSavedEventSetup(state);
   }
-  if (state.mode === "done") await loadSavedEventSetup(state, true);
+  if (state.mode === "done") await loadSavedEventSetup(state, "done");
 }

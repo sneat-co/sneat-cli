@@ -135,7 +135,8 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 			"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label,
 			"spaces": spaces, "suggested_general_access": suggestedGeneralAccess(spaces, write),
 			"write": write, "offline": offline, "debtus": c.RegisterDebtus != nil,
-			"contacts": c.contactsReady(), "calendar": write && c.calendarPermissionReady(), "budget": c.budgetReady(),
+			"contacts": c.contactsReady(), "calendar": write && c.calendarReady(),
+			"saved_event_setup": write && c.savedEventsReady(), "budget": c.budgetReady(),
 		})
 		return
 	}
@@ -194,8 +195,19 @@ func suggestedGeneralAccess(spaces []Space, write bool) map[string]string {
 
 func (c Config) validateConsent(spaces []Space, in request, write bool) string {
 	members := make(map[string]bool, len(spaces))
+	families := make(map[string]bool)
 	for _, s := range spaces {
 		members[s.ID] = true
+		if spacetype.Canonical(s.Type) == spacetype.Family {
+			families[s.ID] = true
+		}
+	}
+	if c.savedEventsReady() && !c.calendarReady() {
+		for id := range in.Calendar {
+			if !families[id] || in.Spaces[id] != "write" {
+				return "invalid_calendar_access"
+			}
+		}
 	}
 	selected := map[string]bool{}
 	for _, capability := range []struct {
