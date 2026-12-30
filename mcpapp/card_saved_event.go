@@ -36,6 +36,7 @@ type savedEventConfirmation struct {
 type savedEventOpenInput struct {
 	SavedEventKey
 	SavedConfirmation *savedEventConfirmation `json:"saved_confirmation,omitempty"`
+	Country           string                  `json:"country,omitempty"`
 }
 
 type savedEventReviewCard struct {
@@ -59,7 +60,7 @@ func (c Config) registerSavedEventCards(m *mcp.Server, transport *localTransport
 		if permissions.savedEvents[access.SpaceID] != "write" {
 			toolAccess.SpaceID = ""
 		}
-		registerSavedEventTools(m, session, toolAccess, c.SavedEvents)
+		registerSavedEventTools(m, session, toolAccess, c.SavedEvents, c.CurrencySetup)
 	}
 	if c.savedEventsReady() && in.Name == "event_create" && access.SpaceID != "" {
 		var original json.RawMessage
@@ -178,6 +179,19 @@ func cleanSavedEventView(view SavedEventView, contacts bool, confirmation *Saved
 		view.Estimate.SavedEventExpectedCost != *confirmation.ExpectedCost) {
 		view.Estimate = nil
 	}
+	switch view.CurrencySource {
+	case "space_primary", "user_primary", "space_country", "user_country":
+		if !currencyCode.MatchString(view.SuggestedCurrency) {
+			view.SuggestedCurrency, view.CurrencySource = "", ""
+		}
+	default:
+		view.SuggestedCurrency, view.CurrencySource = "", ""
+	}
+	if view.Series || !view.CanAddExpectedCost || confirmation != nil {
+		view.SuggestedCurrency, view.CurrencySource, view.NeedsCountry = "", "", false
+	} else if view.SuggestedCurrency != "" {
+		view.NeedsCountry = false
+	}
 	return &view
 }
 
@@ -192,7 +206,7 @@ func savedEventResult(status string, data any) *mcp.CallToolResult {
 	}
 }
 
-func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEventAccess, service *SavedEventService) {
+func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEventAccess, service *SavedEventService, currency *CurrencySetupService) {
 	addSavedEventTool(m, toolSavedEventOpen, "Open saved event setup", false, func(ctx context.Context, in savedEventOpenInput) (*mcp.CallToolResult, error) {
 		var contacts []string
 		if in.SavedConfirmation != nil {
@@ -203,7 +217,13 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 			return nil, errAccess
 		}
 		loadAccess := access.withCreateToken(trusted.CreateToken)
-		if signed := in.SavedConfirmation; signed != nil {
+		if in.Country != "" {
+			if in.SavedConfirmation != nil {
+				return nil, errReview
+			}
+			// Use the keyed eligibility path without a profile or directory read.
+			loadAccess = access.withReviewContacts(trusted.CreateToken, nil)
+		} else if signed := in.SavedConfirmation; signed != nil {
 			if _, ok := session.reviewProofExpiry(toolSavedEventSave, signed.SavedEventChange, signed.Proof); !ok || signed.SavedEventKey != in.SavedEventKey {
 				return nil, errReview
 			}
@@ -215,6 +235,13 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		view, err := service.Load(ctx, loadAccess, trusted)
 		if err != nil {
 			return nil, errLoad
+		}
+		if in.Country != "" {
+			var suggestion string
+			if view.CanAddExpectedCost && !view.Series {
+				suggestion = currency.currencyForCountry(in.Country)
+			}
+			return savedEventResult("Country lookup completed for the card.", map[string]string{"suggested_currency": suggestion}), nil
 		}
 		return savedEventResult("Optional setup for the saved event is ready in the card.", cleanSavedEventView(view, access.ContactsRead, loadAccess.SavedConfirmation)), nil
 	})
@@ -268,10 +295,11 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if !verified {
 			return nil, errReview
 		}
-		if !now.Before(until) || !now.Before(in.Review.ExpiresAt) {
-			return savedEventResult("This review expired. Reload and review the current options.", map[string]bool{"expired": true}), nil
-		}
 		in.SavedEventKey = trusted
+		if !now.Before(until) || !now.Before(in.Review.ExpiresAt) {
+			// This call did not start a write. An earlier call may still have a receipt.
+			return checkSavedEventResult(ctx, service, access, in.SavedEventChange, until, true)
+		}
 		if err := service.Save(ctx, access.withConfirmation(in.SavedEventChange), in.SavedEventChange); err != nil {
 			if errors.Is(err, ErrSavedEventMemberStale) {
 				return savedEventMemberStaleResult(), nil
@@ -293,15 +321,17 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 			return nil, errReview
 		}
 		in.SavedEventKey = trusted
-		return checkSavedEventResult(ctx, service, access, in.SavedEventChange, until)
+		return checkSavedEventResult(ctx, service, access, in.SavedEventChange, until, false)
 	})
 }
 
-func checkSavedEventResult(ctx context.Context, service *SavedEventService, access SavedEventAccess, change SavedEventChange, until time.Time) (*mcp.CallToolResult, error) {
+func checkSavedEventResult(ctx context.Context, service *SavedEventService, access SavedEventAccess, change SavedEventChange, until time.Time, saveNotStarted bool) (*mcp.CallToolResult, error) {
 	confirmedAccess := access.withConfirmation(change)
 	currentReceipt := func() (bool, error) { return service.Result(ctx, confirmedAccess, change) }
 	checked := func(applied, canRetry bool) *mcp.CallToolResult {
-		return savedEventResult("Event setup result checked.", map[string]bool{"applied": applied, "can_retry": canRetry})
+		return savedEventResult("Event setup result checked.", map[string]bool{
+			"applied": applied, "can_retry": canRetry, "expired": !applied && !canRetry, "save_not_started": saveNotStarted,
+		})
 	}
 	valid := func() bool {
 		now := time.Now()
@@ -336,9 +366,7 @@ func checkSavedEventResult(ctx context.Context, service *SavedEventService, acce
 	if eventStale {
 		return savedEventResult("The event changed. Reload and review again.", map[string]bool{"stale": true}), nil
 	}
-	return savedEventResult("The event or eligible participants changed. Review the current options.", map[string]any{
-		"stale": true, "view": cleanSavedEventView(view, access.ContactsRead, nil),
-	}), nil
+	return savedEventResult("The event or eligible participants changed. Reload the current options before reviewing again.", map[string]bool{"stale": true}), nil
 }
 
 func savedEventMemberStaleResult() *mcp.CallToolResult {
@@ -357,7 +385,7 @@ func (access SavedEventAccess) withCreateToken(token string) SavedEventAccess {
 
 func (access SavedEventAccess) withReviewContacts(token string, ids []string) SavedEventAccess {
 	access = access.withCreateToken(token)
-	access.ReviewContactIDs = slices.Clone(ids)
+	access.ReviewContactIDs = append([]string{}, ids...)
 	return access
 }
 

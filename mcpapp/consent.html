@@ -132,6 +132,22 @@
     summary { cursor: pointer; font-weight: 650; padding: 5px 0; }
     .other-spaces > summary { margin-bottom: 6px; }
     .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .currency-preference input, .currency-preference select {
+      display: block;
+      box-sizing: border-box;
+      max-width: 100%;
+      margin: 4px 0 8px;
+    }
+    .currency-preference input {
+      width: 7rem;
+      color: inherit;
+      background: Canvas;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 10px 14px;
+      font: inherit;
+    }
+    .currency-preference p:empty { display: none; }
     .review-access { margin: 0 0 8px; font-size: 0.875rem; overflow-wrap: anywhere; }
     .review-access ul { padding-inline-start: 1.25rem; margin: 0 0 8px; }
     article {
@@ -173,7 +189,8 @@
     <footer><a href="/mcp/connections">Manage assistant access</a></footer>
   </main>
   <script defer src="/mcp/sign-in.js" integrity="__SNEAT_SIGN_IN_INTEGRITY__"></script>
-  <script type="module">
+    <script type="module">
+    /* currencyCountries */
     const el = (id) => document.getElementById(id),
       rows = el("rows"),
       status = el("status"),
@@ -210,8 +227,9 @@
         frozen.forEach((control) => (control.disabled = true));
         b.disabled = true;
         status.textContent = "";
+        let outcome;
         try {
-          await action(b);
+          outcome = await action(b);
         } catch (error) {
           if ([
             "invalid_default_space", "invalid_space_access", "invalid_debtus_access",
@@ -224,9 +242,11 @@
             b.disabled = false;
           }
         } finally {
-          if (!connecting || !b.disabled || !b.isConnected) {
+          if (outcome !== "navigating") {
             frozen.forEach((control) => (control.disabled = false));
+            b.disabled = outcome === "completed";
             switchAccount.disabled = false;
+            if (outcome instanceof HTMLElement && outcome.isConnected) outcome.focus();
           }
         }
       };
@@ -244,6 +264,118 @@
       const body = await result.json();
       if (!result.ok) throw Error(body.error);
       return body;
+    }
+    function renderCurrencySetup(parent) {
+      const section = node("section", parent);
+      section.className = "space-permissions currency-preference";
+      const h = node("h2", section, "Default currency");
+      h.tabIndex = -1;
+      const body = node("div", section);
+      const openStatus = node("p", section);
+      openStatus.setAttribute("role", "status");
+      const request = (action, data = {}) => post("grants", { query, currency_setup: { action, ...data } });
+      function collapsed(label) {
+        body.replaceChildren();
+        button(body, label, open);
+      }
+      async function open(trigger) {
+        openStatus.textContent = "";
+        try {
+          const review = await request("open");
+          show(review);
+        } catch {
+          openStatus.textContent = "Currency setup is unavailable. You can still allow access.";
+          return trigger;
+        }
+      }
+      function show(review) {
+        body.replaceChildren();
+        h.focus();
+        if (!review.proof) {
+          node("p", body, review.primary_currency ? "Your default is " + review.primary_currency + "." : "A default is already set in Sneat.");
+          return;
+        }
+        node("p", body, "Use this for future requests when a Space has no currency set.");
+        const fields = node("div", body), message = node("p", body), actions = node("div", body);
+        message.setAttribute("role", "status");
+        actions.className = "approval-actions";
+        function skip() {
+          collapsed("Set default currency");
+          body.querySelector("button").focus();
+        }
+        async function confirm(code) {
+          try {
+            await request("confirm", { currency: code, revision: review.revision, proof: review.proof });
+            body.replaceChildren();
+            node("p", body, "Default currency saved · " + code).setAttribute("role", "status");
+            h.focus();
+          } catch {
+            message.textContent = "Could not confirm the currency. Use an active currency code or reload this preference before trying again.";
+            let reload = actions.querySelector("[data-reload-currency]");
+            if (!reload) {
+              reload = button(actions, "Reload currency preference", open);
+              reload.dataset.reloadCurrency = "";
+            }
+            return reload;
+          }
+        }
+        function showSuggestion(code, country = "") {
+          fields.replaceChildren();
+          actions.replaceChildren();
+          message.textContent = "";
+          node("p", fields, (country ? "Suggested for " + country : "Suggested from your country") + " · " + code);
+          const use = button(actions, "Use " + code + " as my default", () => confirm(code));
+          button(actions, "Choose currency", chooseCurrency);
+          button(actions, "Skip", skip);
+          if (country) use.focus();
+        }
+        function chooseCurrency() {
+          fields.replaceChildren();
+          actions.replaceChildren();
+          message.textContent = "";
+          const label = node("label", fields, "Currency code"), code = node("input", label);
+          code.maxLength = 3;
+          code.autocapitalize = "characters";
+          code.placeholder = "EUR";
+          const save = button(actions, "Save default currency", () => confirm(code.value.trim().toUpperCase()));
+          code.oninput = () => { save.disabled = !/^[A-Z]{3}$/.test(code.value.trim().toUpperCase()); };
+          code.onkeydown = (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (!save.disabled) save.click();
+            }
+          };
+          code.oninput();
+          button(actions, "Skip", skip);
+          code.focus();
+        }
+        if (review.suggested_currency) {
+          showSuggestion(review.suggested_currency);
+          return;
+        }
+        const label = node("label", fields, "Country"), picker = node("select", label);
+        picker.setAttribute("aria-label", "Country");
+        populateCurrencyCountries(picker);
+        const suggest = button(actions, "Suggest currency", async () => {
+          try {
+            const result = await request("country", { country: picker.value });
+            if (result.suggested_currency) showSuggestion(result.suggested_currency, picker.selectedOptions[0].textContent);
+            else {
+              message.textContent = "No currency was suggested. Choose another country or enter a currency.";
+              return picker;
+            }
+          } catch {
+            message.textContent = "Could not look up a currency. Choose one manually or skip.";
+            return picker;
+          }
+        });
+        picker.onchange = () => { suggest.disabled = !picker.value; };
+        picker.onchange();
+        button(actions, "Choose currency", chooseCurrency);
+        button(actions, "Skip", skip);
+        picker.focus();
+      }
+      collapsed("Set default currency");
     }
     function spaceKind(s) {
       const kind = s.type?.toLowerCase();
@@ -370,6 +502,7 @@
         for (const space of remaining) spacePermissions(others, space);
       }
       if (!data.spaces.length) node("p", rows, "This account has no active Spaces.");
+      if (data.currency_setup) renderCurrencySetup(rows);
       const review = node("details", rows);
       review.className = "review-access";
       const count = node("summary", review);
@@ -383,10 +516,14 @@
         const permissions = Object.fromEntries([...choices].map(([key, levels]) => [key, Object.fromEntries(levels)]));
         const out = await post("consent", { query, ...permissions, default_space_id: defaultID });
         location.replace(out.redirect);
+        return "navigating";
       });
       approve.className = "primary";
       approve.setAttribute("aria-describedby", staleDefault.id);
-      button(actions, "Cancel", () => location.replace(data.cancel));
+      button(actions, "Cancel", () => {
+        location.replace(data.cancel);
+        return "navigating";
+      });
 
       function update(updateOptions = true) {
         for (const [id, { radio, group }] of setupChoices) {
@@ -501,6 +638,7 @@
             button(row, "Disconnect", async (b) => {
               await post("disconnect", { id: c.id });
               b.textContent = "Disconnected";
+              return "completed";
             });
         }
         if (connections.length === 50)

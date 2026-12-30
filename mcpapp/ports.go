@@ -103,15 +103,33 @@ type SavedEventService struct {
 	Result     func(ctx context.Context, access SavedEventAccess, change SavedEventChange) (bool, error)
 }
 
+// CurrencySetupService binds an optional preference action to native browser
+// sign-in. Authenticate must reject assistant grants and delegated identities.
+type CurrencySetupService struct {
+	Authenticate    func(ctx context.Context, browserBearer string) (context.Context, string, error)
+	Load            func(ctx context.Context, owner string) (CurrencySetupView, error)
+	Confirm         func(ctx context.Context, owner, revision, currency string) error
+	CountryCurrency func(country string) (string, bool)
+}
+
+// CurrencySetupView contains only the preference and revision needed by the
+// trusted consent page. Confirm must compare owner and revision in its write.
+type CurrencySetupView struct {
+	PrimaryCurrency   string `json:"primary_currency,omitempty"`
+	SuggestedCurrency string `json:"suggested_currency,omitempty"`
+	Revision          string `json:"revision"`
+}
+
 // SavedEventAccess is trusted host-side state. Recheck reads the exact grant
 // in the supplied transaction. The host must also check live Space membership.
 type SavedEventAccess struct {
 	Owner        string
 	SpaceID      string
 	ContactsRead bool
-	// ReviewContactIDs is ephemeral and populated only when loading to
-	// verify a review or recheck its eligibility after a receipt miss.
-	// Validate these selected contacts in the existing keyed transaction.
+	// ReviewContactIDs requests keyed eligibility without a full display read.
+	// Validate selected contacts for a review or receipt miss in that transaction.
+	// An empty non-nil slice checks cost eligibility alone, including country
+	// suggestions. Nil requests the normal display with eligible suggestions.
 	ReviewContactIDs []string
 	// SavedConfirmation is populated only for a post-save Load with an
 	// authenticated confirmation. Verify its receipt before projecting the
@@ -155,6 +173,10 @@ type SavedEventView struct {
 	Participants       []SavedEventParticipant `json:"participants,omitempty"`
 	Review             SavedEventReview        `json:"review"`
 	Estimate           *SavedEventEstimate     `json:"estimate,omitempty"`
+	SuggestedCurrency  string                  `json:"suggested_currency,omitempty"`
+	// CurrencySource is space_primary, user_primary, space_country or user_country.
+	CurrencySource string `json:"currency_source,omitempty"`
+	NeedsCountry   bool   `json:"needs_country,omitempty"`
 }
 
 type SavedEventExpectedCost struct {

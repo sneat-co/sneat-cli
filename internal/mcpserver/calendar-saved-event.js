@@ -1,4 +1,5 @@
 const maxSavedEventPeople = 50;
+const setupCurrencies = ["EUR", "GBP", "USD"];
 
 function setupFor(event, space = args.space_id) {
   return savedEventSetups.get(JSON.stringify([space, event?.event_id]));
@@ -53,6 +54,7 @@ function refreshSavedEventSetup(state, target) {
 }
 
 function applySavedEventView(state, view, mode) {
+  const removed = (state.view?.participants || []).filter((p) => state.selected.has(p.contact_id));
   state.view = view;
   const eligible = new Set((view.participants || []).filter((p) => !p.already_participating).map((p) => p.contact_id));
   state.selected = new Set([...state.selected].filter((id) => eligible.has(id)));
@@ -61,13 +63,21 @@ function applySavedEventView(state, view, mode) {
   if (costUnavailable) {
     state.amount = "";
     state.currency = "";
+    state.currencyPinned = false;
+  }
+  if (costUnavailable || view.suggested_currency) {
+    state.countryCurrency = state.countryNote = "";
+    state.countryOpen = false;
   }
   state.mode = mode;
   state.canReload = false;
   state.originalView = false;
   state.invalid = "";
+  state.costError = "";
   state.memberStale = false;
-  state.note = costCleared ? "An expected cost can no longer be added here. Open the event in Sneat to check it." : "";
+  const missing = removed.filter((p) => !eligible.has(p.contact_id)).map((p) => p.display_name);
+  state.note = [costCleared && "The expected cost was removed from this draft. Open the event in Sneat to check it.",
+    missing.length && "Removed from this draft: " + missing.join(", ") + "."].filter(Boolean).join(" ");
 }
 
 async function loadSavedEventSetup(state, mode = "edit") {
@@ -94,14 +104,14 @@ function setupMoney(value) {
 }
 
 function setupCost(state) {
-  if (!state.amount.trim() && !state.currency) return;
+  if (!state.amount.trim()) return;
   const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(state.amount.trim()),
     minor = match ? Number(match[1] + (match[2] || "").padEnd(2, "0")) : 0;
   if (minor <= 0 || !Number.isSafeInteger(minor)) {
     state.invalid = "amount";
     throw Error("Enter a positive total with up to two decimals.");
   }
-  if (!["EUR", "GBP", "USD"].includes(state.currency)) {
+  if (!setupCurrencies.includes(state.currency)) {
     state.invalid = "currency";
     throw Error("Choose its currency.");
   }
@@ -124,40 +134,139 @@ function hasSetupOptions(view) {
 
 function editingSetup(state, field, target, update) {
   state[field] = target.value;
-  if (field === "amount" && !state.amount.trim()) {
-    state.currency = "";
-    target.closest(".setup-cost").querySelector("select").value = "";
+  if (field === "currency") state.currencyPinned = true;
+  if (field === "amount" && state.amount.trim() && !state.currencyPinned) {
+    state.currency = displayedSetupCurrency(state);
+    state.currencyPinned = true;
   }
   if (state.invalid) {
     const section = target.closest(".saved-event-setup"),
       invalid = section.querySelector("[aria-invalid=true]");
-    state.invalid = "";
-    state.note = "";
+    validateSetupCost(state);
     invalid?.removeAttribute("aria-invalid");
     invalid?.removeAttribute("aria-describedby");
-    try { setupCost(state); } catch (error) { state.note = error.message; }
     if (state.invalid) {
       const field = section.querySelector(`[data-setup-field="${state.invalid}"]`);
       field?.setAttribute("aria-invalid", "true");
       field?.setAttribute("aria-describedby", "saved-event-setup-status");
     }
-    section.querySelector("[role=status]").textContent = state.note;
+    section.querySelector("[role=status]").textContent = setupEditStatus(state);
   }
   update();
 }
 
+function setupEditStatus(state) {
+  return [state.note, state.costError, state.countryNote].filter(Boolean).join(" ");
+}
+
+function validateSetupCost(state) {
+  state.invalid = state.costError = "";
+  try { return setupCost(state); } catch (error) { state.costError = error.message; }
+}
+
+function displayedSetupCurrency(state) {
+  if (state.currencyPinned) return state.currency;
+  const { currency_source: source, suggested_currency: suggestion } = state.view;
+  return source?.endsWith("_primary") && setupCurrencies.includes(suggestion) ? suggestion : "";
+}
+
+function renderSetupCurrencyHint(fields, state) {
+  const { currency_source: source, suggested_currency: suggestion } = state.view;
+  const code = state.countryCurrency || suggestion;
+  if (code && !setupCurrencies.includes(code)) {
+    const choice = displayedSetupCurrency(state);
+    fields.append(el("p", "hint", code + " is unavailable here. " + (choice
+      ? "You chose " + choice + "." : "Choose EUR, GBP or USD, or leave the cost blank.")));
+  } else if (code && (!state.currencyPinned || !state.currency || state.countryCurrency && code !== state.currency)) {
+    if (source?.endsWith("_primary") && !state.countryCurrency && !state.currencyPinned) {
+      fields.append(el("p", "hint", code + (source === "space_primary" ? " is this Space’s default." : " is your default.")));
+    } else {
+      const row = el("div", "row");
+      const use = btn("Use " + code, () => {
+        state.currency = code;
+        state.currencyPinned = true;
+        if (state.invalid) validateSetupCost(state);
+        refreshSavedEventSetup(state, '[data-setup-field="amount"]');
+      });
+      use.dataset.setupField = "use-currency";
+      const basis = state.countryCurrency ? "the country you chose" : {
+        space_country: "this Space’s country", user_country: "your country", space_primary: "this Space’s default", user_primary: "your default",
+      }[source];
+      row.append(el("span", "hint", "Suggested from " + basis + "."), use);
+      fields.append(row);
+    }
+  }
+}
+
+function renderSetupCountry(fields, state) {
+  if (!state.view.needs_country || state.countrySkipped) return;
+  if (!state.countryOpen) {
+    fields.append(btn(state.countryCurrency ? "Change country" : "Suggest from a country", () => {
+      state.countryOpen = true;
+      refreshSavedEventSetup(state, '[data-setup-field="country"]');
+    }));
+    return;
+  }
+  const picker = el("select");
+  picker.dataset.setupField = "country";
+  picker.setAttribute("aria-label", "Country");
+  populateCurrencyCountries(picker);
+  picker.value = state.currencyCountry || "";
+  const suggest = btn("Suggest currency", async () => {
+    if (!picker.value) return;
+    state.currencyCountry = picker.value;
+    state.pending = true;
+    state.countryCurrency = state.countryNote = "";
+    refreshSavedEventSetup(state);
+    try {
+      const result = await setupCall("open", { ...state.key, country: state.currencyCountry });
+      state.countryCurrency = result.suggested_currency || "";
+      state.countryOpen = !state.countryCurrency;
+      if (state.countryOpen) state.countryNote = "A currency could not be suggested for that country. Choose another country or enter a currency.";
+    } catch {
+      state.countryNote = "Could not look up a currency. Try again or choose a currency manually.";
+    } finally {
+      state.pending = false;
+      const canUseSuggestion = setupCurrencies.includes(state.countryCurrency) &&
+        (!state.currencyPinned || state.currency !== state.countryCurrency);
+      const focus = state.countryOpen ? "country" : canUseSuggestion ? "use-currency" : "currency";
+      refreshSavedEventSetup(state, `[data-setup-field="${focus}"]`);
+    }
+  });
+  picker.onchange = () => {
+    state.currencyCountry = picker.value;
+    suggest.disabled = !picker.value;
+  };
+  suggest.disabled = !picker.value;
+  const row = el("div", "row setup-country");
+  row.append(settingField("Country", picker), suggest, btn("Skip country", () => {
+    state.countrySkipped = true;
+    state.countryCurrency = state.countryNote = "";
+    refreshSavedEventSetup(state, '[data-setup-field="currency"]');
+  }));
+  fields.append(row);
+}
+
 function savedEventForm(fields, actions, state) {
   const people = state.view.participants || [], choices = [];
-  let review, reload;
+  let review, reload, capNotice, clearCost;
   const update = () => {
     for (const input of choices) input.disabled = !input.checked && state.selected.size >= maxSavedEventPeople;
-    review.disabled = !state.selected.size && !state.amount.trim() && !state.currency;
+    if (capNotice) capNotice.textContent = state.selected.size >= maxSavedEventPeople
+      ? "50 selected. Deselect someone to choose another person." : "Choose up to 50 at a time.";
+    if (clearCost) clearCost.hidden = !state.amount && !state.currency;
+    review.disabled = !state.selected.size && !state.amount.trim();
   };
   if (people.length) {
     const group = el("fieldset", "setup-people");
     group.append(el("legend", "", "Suggested family members"));
-    if (people.filter((p) => !p.already_participating).length > maxSavedEventPeople)
-      group.append(el("p", "hint", "Choose up to 50 at a time."));
+    if (people.filter((p) => !p.already_participating).length > maxSavedEventPeople) {
+      capNotice = el("p", "hint");
+      capNotice.id = "setup-people-limit";
+      capNotice.setAttribute("aria-live", "polite");
+      group.setAttribute("aria-describedby", capNotice.id);
+      group.append(capNotice);
+    }
     for (const p of people) {
       const input = el("input");
       input.type = "checkbox";
@@ -169,12 +278,12 @@ function savedEventForm(fields, actions, state) {
           input.checked = false;
         if (input.checked) state.selected.add(p.contact_id);
         else state.selected.delete(p.contact_id);
-        if (state.memberStale) {
+        if (state.memberStale && !input.checked) {
           state.memberStale = false;
           state.note = "";
           reload?.classList.remove("primary");
           review.classList.add("primary");
-          fields.closest(".saved-event-setup").querySelector("[role=status]").textContent = "";
+          fields.closest(".saved-event-setup").querySelector("[role=status]").textContent = setupEditStatus(state);
         }
         update();
       };
@@ -198,21 +307,35 @@ function savedEventForm(fields, actions, state) {
     amount.dataset.setupField = "amount";
     currency.setAttribute("aria-label", "Currency");
     currency.dataset.setupField = "currency";
-    for (const code of ["", "EUR", "GBP", "USD"]) {
+    for (const code of ["", ...setupCurrencies]) {
       const option = el("option", "", code || "Choose currency");
       option.value = code;
       currency.append(option);
     }
-    currency.value = state.currency;
+    currency.value = displayedSetupCurrency(state);
     if (state.invalid) {
       const field = state.invalid === "amount" ? amount : currency;
       field.setAttribute("aria-invalid", "true");
       field.setAttribute("aria-describedby", "saved-event-setup-status");
     }
     amount.oninput = () => editingSetup(state, "amount", amount, update);
-    currency.onchange = () => editingSetup(state, "currency", currency, update);
+    const hint = el("div");
+    currency.onchange = () => {
+      editingSetup(state, "currency", currency, update);
+      hint.replaceChildren();
+      renderSetupCurrencyHint(hint, state);
+    };
     pair.append(settingField("Total amount", amount), settingField("Currency", currency));
     fields.append(pair);
+    renderSetupCurrencyHint(hint, state);
+    fields.append(hint);
+    renderSetupCountry(fields, state);
+    clearCost = btn("Clear estimate", () => {
+      state.amount = state.currency = state.invalid = state.costError = "";
+      state.currencyPinned = false;
+      refreshSavedEventSetup(state, '[data-setup-field="amount"]');
+    });
+    fields.append(clearCost);
   }
   if (state.canReload || state.originalView) {
     reload = btn("Reload details", () => loadSavedEventSetup(state), state.memberStale ? "primary" : "");
@@ -239,7 +362,7 @@ function setupLeaveButton(label, action, state, cls = "") {
   const button = btn(label, () => {
     if (state.pending) return;
     const hasDraft = setupSaveUnconfirmed(state) || state.mode === "review" ||
-      (state.mode === "edit" && (state.selected.size || state.amount || state.currency));
+      (["edit", "stale", "unavailable"].includes(state.mode) && (state.selected.size || state.amount.trim() || state.currency));
     if (!hasDraft) { action(); return; }
     state.leave = action;
     refreshSavedEventSetup(state, "h2");
@@ -298,8 +421,6 @@ function updateSavedEventSetup(section, state) {
       btn("Close details", () => { state.mode = "paused"; refreshSavedEventSetup(state); }));
     if (state.canRetry)
       actions.append(btn("Retry save", () => saveSavedEventSetup(state), "primary"));
-    else if (state.receiptMissing)
-      actions.append(btn("Review again", () => loadSavedEventSetup(state), "primary"));
   } else if (state.mode === "paused") {
     actions.append(btn("Resume checking", () => { state.mode = "uncertain"; refreshSavedEventSetup(state); }));
   } else if (state.mode === "stale" || state.mode === "unavailable") {
@@ -320,8 +441,8 @@ function updateSavedEventSetup(section, state) {
   };
   const leave = setupSaveUnconfirmed(state)
     ? "The event is saved. The optional details save is unconfirmed. Reopen this event to check its save."
-    : "The event is saved. These details are not saved yet. Reopen this event to continue editing.";
-  const text = state.leave ? leave : state.note || messages[state.mode] || "";
+    : "The event is saved. These details are not saved yet. Reopen the event in this card to keep editing. Closing the card clears the draft.";
+  const text = state.leave ? leave : (state.mode === "edit" ? setupEditStatus(state) : state.note) || messages[state.mode] || "";
   if (status.textContent !== text) status.textContent = text;
   actions.hidden = !actions.childElementCount;
   if (state.pending) for (const control of section.querySelectorAll("input,select,button")) control.disabled = true;
@@ -329,16 +450,12 @@ function updateSavedEventSetup(section, state) {
 
 async function reviewSavedEventSetup(state) {
   if (!setupIsCurrent(state) || state.pending) return;
-  let cost;
-  state.invalid = "";
-  state.memberStale = false;
-  try {
-    cost = setupCost(state);
-  } catch (error) {
-    state.note = error.message;
+  const cost = validateSetupCost(state);
+  if (state.invalid) {
     refreshSavedEventSetup(state, `[data-setup-field="${state.invalid}"]`);
     return;
   }
+  state.memberStale = false;
   state.pending = true;
   state.note = "Reviewing details…";
   refreshSavedEventSetup(state);
@@ -352,6 +469,7 @@ async function reviewSavedEventSetup(state) {
       state.review = review;
       state.mode = review.stale ? "stale" : "review";
       if (!review.stale) {
+        state.saveAttempted = false;
         state.view.title = review.title ?? state.view.title;
         state.view.local_start_date = review.local_start_date ?? state.view.local_start_date;
       }
@@ -382,8 +500,9 @@ async function checkSavedEventSetup(state) {
 }
 
 async function finishSavedEventSetup(state, operation) {
+  const firstSave = operation === "save" && !state.saveAttempted;
+  if (operation === "save") state.saveAttempted = true;
   state.pending = true;
-  state.receiptMissing = false;
   state.canRetry = false;
   state.note = operation === "save" ? "Saving event details…" : "Checking the save…";
   refreshSavedEventSetup(state);
@@ -393,22 +512,28 @@ async function finishSavedEventSetup(state, operation) {
       state.savedNames = [...new Set([...(state.savedNames || []), ...(state.review.names || [])])];
       state.appliedConfirmation = state.review.confirmation;
       state.savedCost = state.review.confirmation.expected_cost || state.savedCost;
+      state.selected.clear();
+      state.amount = state.currency = "";
+      state.currencyPinned = false;
       state.mode = "done";
       state.note = "";
       if (setupIsCurrent(state)) showContext({ event_id: state.key.event_id, status: "saved" });
     } else if (result.member_stale) {
       showStaleSetupMember(state);
-    } else if (result.stale && result.view) {
-      applySavedEventView(state, result.view, "edit");
-      state.note ||= "The event or eligible participants changed. Review the current options before saving.";
-    } else if (result.stale || result.expired) {
+      state.note = (operation === "result" ? "No details save is confirmed yet." : "The optional details were not applied on this attempt.") +
+        " Your event is still saved. " + state.note;
+    } else if (result.stale) {
       state.mode = "stale";
-      state.note = result.expired ? "This review expired. Reload the options and review them again." : "";
+      state.note = "The event or eligible participants changed. Reload the full options before reviewing again. Your event is still saved.";
+    } else if (result.expired && result.save_not_started && firstSave) {
+      state.mode = "stale";
+      state.note = "This review expired before the save started. Reload the details to review your draft again. Your event is still saved.";
+    } else if (result.expired || operation === "result" && !result.can_retry) {
+      state.mode = "uncertain";
+      state.note = "The review expired before the details save could be confirmed. Your event is still saved. Check the save again for an update.";
     } else if (operation === "result") {
-      state.receiptMissing = true;
       state.canRetry = result.can_retry === true;
-      state.note = state.canRetry ? "No saved change was found. You can retry these reviewed details." :
-        "No saved change was found and this review expired. Review the current options again.";
+      state.note = "No details save is confirmed yet. You can retry these same reviewed details.";
     } else {
       throw Error("Unconfirmed save");
     }
