@@ -33,6 +33,7 @@ var contract = map[string]struct {
 	"asset_get":           {"asset_id space_id", "read-only"},
 	"asset_save": {"asset_id? category? condition? date_certified_till? date_insured_till? date_of_purchase? " +
 		"description? location? name? notes? revision? space_id type?", "changes"},
+	"space_github_status": {"space_id", "read-only"},
 }
 
 func hintsOf(a *mcp.ToolAnnotations) string {
@@ -180,6 +181,7 @@ func TestEveryToolSucceeds(t *testing.T) {
 		"assets_list":         "/asset/car",
 		"asset_get":           "/asset/car",
 		"asset_save":          "/asset/car",
+		"space_github_status": "/settings/data-storage",
 	}
 	// spaces_list comes first, because links need the type of the Space.
 	tools := append([]string{"spaces_list"}, slices.Sorted(maps.Keys(links))...)
@@ -192,7 +194,11 @@ func TestEveryToolSucceeds(t *testing.T) {
 		if isError {
 			t.Errorf("%s: %s", tool, text)
 		}
-		if link := `"link":"https://app.example/space/family/f1` + links[tool] + `"`; !strings.Contains(text, link) {
+		field := "link"
+		if tool == "space_github_status" {
+			field = "setup_url"
+		}
+		if link := `"` + field + `":"https://app.example/space/family/f1` + links[tool] + `"`; !strings.Contains(text, link) {
 			t.Errorf("%s: no %s in %s", tool, link, text)
 		}
 		if strings.Contains(text, "null") || strings.Contains(text, `"note"`) {

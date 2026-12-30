@@ -114,6 +114,19 @@ func TestAssistantCalls(t *testing.T) {
 			"POST /assetus/patch_asset", `{"spaceID":"f1","assetID":"car","revision":"r1","requestID":"r","notes":""}`,
 			`{"id":"car",` + alreadyApplied + `}`,
 			AssetAnswer{ID: "car", AlreadyApplied: repeated},
+		}, {
+			"RepoSaving",
+			func(ctx context.Context, c *Client) (any, error) { return c.RepoSaving(ctx, "f1") },
+			"GET /ovdb/repo_saving?spaceID=f1", "",
+			`{"state":"on","canManage":true,"repository":{"fullName":"alice/family","url":"https://github.com/alice/family"},"lastSavedAt":"2027-01-10T09:30:00Z","lastCommitURL":"https://github.com/alice/family/commit/abc","waiting":true}`,
+			RepoSavingStatus{
+				State:         "on",
+				CanManage:     true,
+				Repository:    &RepoSavingRepository{FullName: "alice/family", URL: "https://github.com/alice/family"},
+				LastSavedAt:   "2027-01-10T09:30:00Z",
+				LastCommitURL: "https://github.com/alice/family/commit/abc",
+				Waiting:       true,
+			},
 		},
 	}
 	for _, tt := range tests {

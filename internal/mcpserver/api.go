@@ -26,6 +26,7 @@ type API interface {
 	Asset(ctx context.Context, spaceID, assetID string) (Asset, error)
 	CreateAsset(ctx context.Context, requestID, spaceID string, fields AssetFields) (SavedAsset, error)
 	PatchAsset(ctx context.Context, requestID string, patch AssetPatch) (SavedAsset, error)
+	GitHubSavingStatus(ctx context.Context, spaceID string) (GitHubSavingStatus, error)
 }
 
 // Space is a group of people who share lists, a calendar and assets.
@@ -241,4 +242,21 @@ type SavedAsset struct {
 	Asset *Asset `json:"asset,omitempty" jsonschema:"the asset as it is now"`
 	AlreadyApplied
 	RemovedSince
+}
+
+// GitHubSavingRepository is the GitHub repository connected to a Space.
+type GitHubSavingRepository struct {
+	FullName string
+	URL      string
+}
+
+// GitHubSavingStatus is the GitHub saving state of a Space from Sneat.
+type GitHubSavingStatus struct {
+	State         string
+	CanManage     bool
+	Repository    *GitHubSavingRepository
+	LastSavedAt   string
+	LastCommitURL string
+	Waiting       bool
+	Reason        string
 }

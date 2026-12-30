@@ -258,7 +258,7 @@ func (t *localTransport) allowed(r *http.Request) bool {
 		id := r.URL.Query().Get("spaceID")
 		access := t.permitted[id]
 		return id != "" && (t.calendarSpace == id || access == "read" || access == "write")
-	case "GET /v0/listus/lists", "GET /v0/listus/list", "GET /v0/assetus/assets", "GET /v0/assetus/asset":
+	case "GET /v0/listus/lists", "GET /v0/listus/list", "GET /v0/assetus/assets", "GET /v0/assetus/asset", "GET /v0/ovdb/repo_saving":
 		access := t.permitted[r.URL.Query().Get("spaceID")]
 		return access == "read" || access == "write"
 	case "POST /v0/listus/list_items_create", "POST /v0/listus/list_items_set_is_done", "POST /v0/happenings/create_happening", "POST /v0/assetus/create_asset", "POST /v0/assetus/patch_asset":

@@ -29,14 +29,16 @@ type fakeSneat struct {
 	// loseAnswers is how many of the next changes are made without an answer.
 	loseAnswers int
 	// down makes every call fail.
-	down       bool
-	otherToken string   // a second account with access to the same Space
-	changes    []string // the request ID of each change that arrived
-	receipts   map[string]receipt
-	items      []obj
-	events     []dto4calendarius.CreateHappeningRequest
-	car        obj
-	revision   int
+	down             bool
+	otherToken       string   // a second account with access to the same Space
+	changes          []string // the request ID of each change that arrived
+	receipts         map[string]receipt
+	items            []obj
+	events           []dto4calendarius.CreateHappeningRequest
+	car              obj
+	revision         int
+	repoSavingStatus obj
+	repoSaving404    bool
 }
 
 type receipt struct {
@@ -262,6 +264,16 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.revision++
 			return 0, []string{"car"}, obj{"id": "car", "asset": f.car, "revision": f.rev()}
 		}, func([]string) obj { return obj{"id": "car", "asset": f.car, "revision": f.rev()} })
+	case "GET /v0/ovdb/repo_saving":
+		if f.repoSaving404 {
+			http.NotFound(w, r)
+			return
+		}
+		if f.repoSavingStatus != nil {
+			answer(200, f.repoSavingStatus)
+			return
+		}
+		answer(200, obj{"state": "off", "canManage": true, "waiting": false})
 	default:
 		f.t.Errorf("%s %s is not in the contract", r.Method, r.URL.Path)
 		refuse(http.StatusNotFound)

@@ -67,8 +67,10 @@ local draft file (`<UserConfigDir>/sneat/actions/<actionID>.json`) unless `--ser
 over the [Model Context Protocol](https://modelcontextprotocol.io).
 
 You can ask it to add ingredients to a list, tell you what is on this week, put an appointment in the
-calendar, or say when the car insurance ends. It can read lists, events and assets, add to them, mark list
-items as done and change the details of an asset. It has no tool to cancel, delete, transfer or invite.
+calendar, say when the car insurance ends, or check whether a Space is saved to a private GitHub
+repository. It can read lists, events, assets and GitHub saving status, add to them, mark list
+items as done and change the details of an asset. It has no tool to connect or stop GitHub saving,
+cancel, delete, transfer or invite.
 
 ```shell
 sneat auth login   # sign in, if you have not yet

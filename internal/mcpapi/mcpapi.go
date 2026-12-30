@@ -316,6 +316,38 @@ func (a API) PatchAsset(ctx context.Context, requestID string, patch mcpserver.A
 	}))
 }
 
+// GitHubSavingStatus reads a Space's GitHub saving status. It names no record,
+// so any 404 means an older server without this endpoint.
+func (a API) GitHubSavingStatus(ctx context.Context, spaceID string) (out mcpserver.GitHubSavingStatus, err error) {
+	status, err := a.client.RepoSaving(ctx, spaceID)
+	if err != nil {
+		kind := kindOf(err)
+		if kind == mcpserver.KindNotFound {
+			kind = mcpserver.KindNotOffered
+		}
+		_, notSent := errors.AsType[*sneatapi.TokenError](err)
+		return out, &mcpserver.APIError{Kind: kind, NotSent: notSent, Err: err}
+	}
+	if status.State == "" {
+		return out, badAnswer("the answer has no state")
+	}
+	out = mcpserver.GitHubSavingStatus{
+		State:         status.State,
+		CanManage:     status.CanManage,
+		LastSavedAt:   status.LastSavedAt,
+		LastCommitURL: status.LastCommitURL,
+		Waiting:       status.Waiting,
+		Reason:        status.Reason,
+	}
+	if status.Repository != nil {
+		out.Repository = &mcpserver.GitHubSavingRepository{
+			FullName: status.Repository.FullName,
+			URL:      status.Repository.URL,
+		}
+	}
+	return out, nil
+}
+
 func saved(answer sneatapi.AssetAnswer, err error) (out mcpserver.SavedAsset, _ error) {
 	if err != nil {
 		return out, failure(err)

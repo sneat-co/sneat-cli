@@ -23,8 +23,10 @@ connection can be revoked independently in **Connected assistants**.
   When discovery is needed, the assistant lists Spaces once and reuses an
   authorized exact Space ID for follow-ups in the same conversation and
   connection. It discards this context on account or connection changes.
-  General read includes notes. General write covers lists, calendars and
-  assets. Debtus has its own optional access for each Space, with choices
+  General read includes notes and read-only GitHub saving status
+  (`space_github_status`, which links to the Space's **Save to GitHub** page
+  and cannot connect, choose or stop a repository). General write covers lists,
+  calendars and assets. Debtus has its own optional access for each Space, with choices
   for balance and history access or for also recording loans and repayments.
   It starts off for every Space, including existing connections. Recording
   requires confirmation in the card. Only an explicit history request reads
