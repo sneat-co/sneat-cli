@@ -12,7 +12,7 @@ require (
 	github.com/bots-go-framework/bots-go-core v0.3.11
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/dal-go/dalgo v0.105.8
-	github.com/dal-go/dalgo2firestore v0.11.15
+	github.com/dal-go/dalgo2firestore v0.11.16
 	github.com/dal-go/dalgo2openvaultdb v0.4.29
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/gofrs/flock v0.13.1
