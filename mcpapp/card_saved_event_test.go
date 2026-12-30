@@ -365,10 +365,14 @@ func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 	id, bearer := splitToken(access, "a")
 	session := cardSession{key: f.c.connectionKey("sneat/saved-event/review/1/", id)}
 	expired := savedEventConfirmation{SavedEventChange: change, Proof: session.sign(toolSavedEventSave, change, time.Now().Add(-time.Hour))}
-	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventSave, expired)); !result["expired"] || f.saves != 0 {
+	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventSave, expired)); !result["expired"] || !result["save_not_started"] || result["applied"] || f.saves != 0 || f.results != 1 {
 		t.Fatal(result)
 	}
-	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventResult, expired)); result["applied"] || result["can_retry"] || f.results != 1 {
+	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventResult, expired)); result["applied"] || result["can_retry"] || result["save_not_started"] || !result["expired"] || f.results != 2 {
+		t.Fatal(result)
+	}
+	f.applied = true // The previous save finished after the earlier receipt miss.
+	if result := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventResult, expired)); !result["applied"] || result["can_retry"] || result["expired"] || f.saves != 0 || f.results != 3 {
 		t.Fatal(result)
 	}
 	grant, err := f.c.Store.Get(t.Context(), id)
@@ -437,7 +441,7 @@ func TestSavedEventParticipantSelectionLimit(t *testing.T) {
 	f.view.Participants = nil
 	var ids []string
 	for i := 1; i <= 51; i++ {
-		id := fmt.Sprintf("member-%02d", i)
+		id := fmt.Sprintf("member_%02d", i)
 		ids = append(ids, id)
 		f.view.Participants = append(f.view.Participants, SavedEventParticipant{ContactID: id, DisplayName: id})
 	}
@@ -456,6 +460,62 @@ func TestSavedEventParticipantSelectionLimit(t *testing.T) {
 	}
 }
 
+func TestSavedEventCurrencySuggestionIsPrivateAndIndependentOfReview(t *testing.T) {
+	f := savedFixture(t)
+	f.view.SuggestedCurrency, f.view.CurrencySource = "GBP", "space_primary"
+	f.view.NeedsCountry = true
+	var lookedUp string
+	f.c.CurrencySetup = &CurrencySetupService{CountryCurrency: func(country string) (string, bool) {
+		lookedUp = country
+		return "EUR", true
+	}}
+	load := f.c.SavedEvents.Load
+	var selection []string
+	f.c.SavedEvents.Load = func(ctx context.Context, a SavedEventAccess, key SavedEventKey) (SavedEventView, error) {
+		selection = a.ReviewContactIDs
+		return load(ctx, a, key)
+	}
+	access := grantSavedEvent(t, f.c, "write", "write", "")
+	created := createSavedFixtureEvent(t, f, access, false)
+	init := savedCard[savedEventCardInit](t, created)
+	if init.View == nil || init.View.SuggestedCurrency != "GBP" || init.View.CurrencySource != "space_primary" || init.View.NeedsCountry || selection != nil {
+		t.Fatalf("bad initial suggestion: %+v", init.View)
+	}
+	public, _ := json.Marshal([]any{created.StructuredContent, created.Content})
+	if strings.Contains(string(public), "GBP") || strings.Contains(string(public), "space_primary") {
+		t.Fatalf("private currency suggestion appeared in model content: %s", public)
+	}
+	key := SavedEventKey{SpaceID: "one", EventID: "event", CreateToken: init.Token}
+	f.view.SuggestedCurrency = "malformed"
+	if got := savedCard[SavedEventView](t, callCard(t, f.c, access, toolSavedEventOpen, key)); got.SuggestedCurrency != "" || got.CurrencySource != "" || !got.NeedsCountry {
+		t.Fatal("bad currency suggestion was exposed instead of country setup", got)
+	}
+	f.view.SuggestedCurrency = "GBP"
+	look := savedEventOpenInput{SavedEventKey: key, Country: "IE"}
+	if got := savedCard[map[string]string](t, callCard(t, f.c, access, toolSavedEventOpen, look)); got["suggested_currency"] != "EUR" || lookedUp != "IE" || selection == nil || len(selection) != 0 {
+		t.Fatal(got, lookedUp)
+	}
+	change := SavedEventChange{SavedEventKey: key, Review: f.view.Review, RequestID: testSetupID,
+		ExpectedCost: &SavedEventExpectedCost{AmountMinor: 2105, Currency: "USD"}}
+	confirmed := savedCard[savedEventReviewCard](t, callCard(t, f.c, access, toolSavedEventReview, change))
+	if selection == nil || len(selection) != 0 || !sameExpectedCost(confirmed.Confirmation.ExpectedCost, change.ExpectedCost) || f.saves != 0 {
+		t.Fatal("cost-only review changed the currency, loaded participants or saved", selection, confirmed)
+	}
+	withReceipt := look
+	withReceipt.SavedConfirmation = &confirmed.Confirmation
+	if out := callCard(t, f.c, access, toolSavedEventOpen, withReceipt); !out.IsError {
+		t.Fatal("country lookup accepted a receipt projection", out)
+	}
+	f.view.CanAddExpectedCost = false
+	if got := savedCard[SavedEventView](t, callCard(t, f.c, access, toolSavedEventOpen, key)); got.SuggestedCurrency != "" || got.CurrencySource != "" || got.NeedsCountry {
+		t.Fatal("currency options leaked when an event cannot add a cost", got)
+	}
+	lookedUp = ""
+	if got := savedCard[map[string]string](t, callCard(t, f.c, access, toolSavedEventOpen, look)); got["suggested_currency"] != "" || lookedUp != "" {
+		t.Fatal("country lookup ran for an ineligible event", got, lookedUp)
+	}
+}
+
 func TestSavedEventRetryUsesReceiptAndCurrentEligibility(t *testing.T) {
 	base := SavedEventReview{Version: 3, StateFingerprint: "state", ExpiresAt: time.Now().Add(time.Minute)}
 	change := SavedEventChange{
@@ -471,10 +531,12 @@ func TestSavedEventRetryUsesReceiptAndCurrentEligibility(t *testing.T) {
 		loadErr       error
 		changed       bool
 		race, lastErr bool
+		expired       bool
 		want          string
 		receipts      int
 	}{
 		{name: "unchanged", want: "can_retry", receipts: 1},
+		{name: "expired receipt miss", expired: true, want: "expired", receipts: 1},
 		{name: "different fingerprint", changed: true, want: "stale", receipts: 2},
 		{name: "member merged", loadErr: ErrSavedEventMemberStale, want: "member_stale", receipts: 2},
 		{name: "original schedule changed", loadErr: ErrEditStale, want: "stale", receipts: 2},
@@ -509,8 +571,12 @@ func TestSavedEventRetryUsesReceiptAndCurrentEligibility(t *testing.T) {
 					return current, tt.loadErr
 				},
 			}
-			out, err := checkSavedEventResult(t.Context(), service, SavedEventAccess{ContactsRead: true}, change, base.ExpiresAt)
-			if loads != 1 || receipts != tt.receipts {
+			until, wantLoads := base.ExpiresAt, 1
+			if tt.expired {
+				until, wantLoads = time.Now().Add(-time.Minute), 0
+			}
+			out, err := checkSavedEventResult(t.Context(), service, SavedEventAccess{ContactsRead: true}, change, until, false)
+			if loads != wantLoads || receipts != tt.receipts {
 				t.Fatalf("got %d keyed rechecks and %d receipts", loads, receipts)
 			}
 			if tt.want == "error" {
@@ -526,7 +592,7 @@ func TestSavedEventRetryUsesReceiptAndCurrentEligibility(t *testing.T) {
 			if flags[tt.want] != true || (tt.want != "can_retry" && flags["can_retry"] == true) {
 				t.Fatal(flags)
 			}
-			if tt.changed && tt.want == "stale" && flags["view"].(map[string]any)["title"] != "Renamed event" {
+			if tt.changed && tt.want == "stale" && flags["view"] != nil {
 				t.Fatal(flags)
 			}
 		})

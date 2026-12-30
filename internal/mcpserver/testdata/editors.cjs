@@ -329,7 +329,8 @@ async function testConsent(browser, width) {
   const signIn = src("../../mcpapp/signin/sign-in.js");
   const hash = (script) => "sha256-" + createHash("sha256").update(script).digest("base64");
   const integrity = hash(signIn);
-  const consent = src("../../mcpapp/consent.html").replace("__SNEAT_SIGN_IN_INTEGRITY__", integrity);
+  const consent = src("../../mcpapp/consent.html").replace("__SNEAT_SIGN_IN_INTEGRITY__", integrity)
+    .replace("/* currencyCountries */", src("currency-countries.js"));
   const inline = hash(consent.match(/<script type="module">([\s\S]*?)<\/script>/)[1]);
   const csp = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; " +
     `script-src '${inline}' '${integrity}' https://www.gstatic.com https://apis.google.com; ` +
@@ -342,6 +343,8 @@ async function testConsent(browser, width) {
     ...Array.from({ length: 40 }, (_, i) => ({ space_id: "group" + i, type: "group", title: "Group " + i })),
   ];
   let posted, grants = 0, failLoad = false, rejectConsent = false;
+  const currencyActions = [];
+  const currencyFailures = { open: 0, country: 0, confirm: 0 };
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -397,13 +400,25 @@ async function testConsent(browser, width) {
     }
     if (url.pathname === "/oauth/firebase-config") return json({});
     if (url.pathname === "/mcp/grants") {
-      grants++;
       assert.equal(req.headers().authorization, "Bearer synthetic");
+      const { query, currency_setup } = req.postDataJSON();
+      if (currency_setup) {
+        assert.equal(query, "state=synthetic");
+        currencyActions.push(currency_setup);
+        if (currencyFailures[currency_setup.action] > 0) {
+          currencyFailures[currency_setup.action]--;
+          return route.fulfill({ status: 503, json: { error: "synthetic_currency_failure" } });
+        }
+        if (currency_setup.action === "open") return json({ revision: "7", proof: "browser-review" });
+        if (currency_setup.action === "country") return json({ suggested_currency: currency_setup.country === "BR" ? "BRL" : "" });
+        if (currency_setup.action === "confirm") return json({ saved: true });
+        throw Error("Unexpected currency action");
+      }
+      grants++;
       if (failLoad) {
         failLoad = false;
         return route.fulfill({ status: 503 });
       }
-      const { query } = req.postDataJSON();
       assert.match(query, /^(state=synthetic(&scope=read)?)?$/);
       if (query.includes("scope=read")) return json({
         client: "ChatGPT", contacts: true, cancel: "https://sneat.fixture/cancelled",
@@ -415,7 +430,7 @@ async function testConsent(browser, width) {
       });
       return json(query ? {
           client: "ChatGPT", spaces, suggested_general_access: { family: "write", personal: "write" },
-          write: true, debtus: true, contacts: true, calendar: !setupOnly, saved_event_setup: true, budget: true,
+          write: true, debtus: true, contacts: true, calendar: !setupOnly, saved_event_setup: true, budget: true, currency_setup: true,
         }
         : { spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
     }
@@ -449,6 +464,63 @@ async function testConsent(browser, width) {
   assert.equal(grants, 0);
   await button("Sign in with Google").click(timeout);
   assert.equal(page.url(), "https://sneat.fixture/mcp/authorize");
+  await button("Set default currency").click(timeout);
+  await active(page.getByLabel("Country", { exact: true }));
+  await button("Skip").click(timeout);
+  assert.deepEqual(currencyActions, [{ action: "open" }]);
+  const currencyControlsReleased = async (includeSkip = true) => {
+    for (const name of ["Allow access", "Cancel", "Switch account", ...(includeSkip ? ["Skip"] : [])])
+      assert(await button(name).isEnabled(), name + " remained disabled");
+  };
+  currencyFailures.open = 2;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await button("Set default currency").click(timeout);
+    await wait(page.getByText(/Currency setup is unavailable/));
+    await active(button("Set default currency"));
+    await currencyControlsReleased(false);
+  }
+  assert.equal(await page.getByText(/Currency setup is unavailable/).count(), 1);
+  await button("Set default currency").click(timeout);
+  const country = page.getByLabel("Country", { exact: true });
+  await country.selectOption({ label: "Germany" });
+  assert.equal(await country.inputValue(), "DE");
+  await country.selectOption({ label: "Vietnam" });
+  assert.equal(await country.inputValue(), "VN");
+  currencyFailures.country = 1;
+  await button("Suggest currency").click(timeout);
+  await wait(page.getByText(/Could not look up a currency/));
+  await active(country);
+  await currencyControlsReleased();
+  assert(await button("Suggest currency").isEnabled());
+  await button("Suggest currency").click(timeout);
+  await wait(page.getByText(/No currency was suggested/));
+  await active(country);
+  await currencyControlsReleased();
+  await country.selectOption("BR");
+  await button("Suggest currency").click(timeout);
+  await active(button("Use BRL as my default"));
+  assert.deepEqual(currencyActions.at(-1), { action: "country", country: "BR" });
+  await noOverflow(page.locator("html"));
+  if (process.env.PREVIEW_DIR) await page.locator(".currency-preference").screenshot({ path: path.join(process.env.PREVIEW_DIR, "onboarding-currency-" + width + ".png") });
+  currencyFailures.confirm = 1;
+  await button("Use BRL as my default").click(timeout);
+  await wait(page.getByText(/Could not confirm the currency/));
+  await active(button("Reload currency preference"));
+  await currencyControlsReleased();
+  assert(await button("Use BRL as my default").isEnabled());
+  await button("Reload currency preference").click(timeout);
+  await active(country);
+  await country.selectOption("BR");
+  await button("Suggest currency").click(timeout);
+  if (setupOnly) await button("Use BRL as my default").click(timeout);
+  else {
+    await button("Choose currency").click(timeout);
+    await active(page.getByLabel("Currency code"));
+    await page.getByLabel("Currency code").fill("eur");
+    await page.getByLabel("Currency code").press("Enter");
+  }
+  await wait(page.getByText("Default currency saved · " + (setupOnly ? "BRL" : "EUR")));
+  assert.deepEqual(currencyActions.at(-1), { action: "confirm", currency: setupOnly ? "BRL" : "EUR", revision: "7", proof: "browser-review" });
   const defaultSpace = page.getByRole("combobox", { name: "Default Space" });
   const group = (name, space = "Family · Home") => page.getByRole("group", { name: name + " for " + space, exact: true });
   const radio = (name, access, space) => group(name, space).getByRole("radio", { name: access, exact: true });

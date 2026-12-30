@@ -49,12 +49,13 @@ type Config struct {
 	Space func(context.Context, string, string) (Space, error)
 	// SpacesByID reads live membership by key for the requested IDs and returns
 	// only active Space memberships. Return an error if any lookup fails.
-	SpacesByID  func(context.Context, string, []string) ([]Space, error)
-	Contacts    *ContactService
-	Calendar    *CalendarService
-	Budget      *BudgetService
-	SavedEvents *SavedEventService
-	Invoke      func(string, *http.Request) (any, int)
+	SpacesByID    func(context.Context, string, []string) ([]Space, error)
+	Contacts      *ContactService
+	Calendar      *CalendarService
+	Budget        *BudgetService
+	SavedEvents   *SavedEventService
+	CurrencySetup *CurrencySetupService
+	Invoke        func(string, *http.Request) (any, int)
 }
 
 // Register exposes explicit routes rather than a catch-all on a shared host.
