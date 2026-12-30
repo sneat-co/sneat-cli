@@ -101,8 +101,8 @@ github.com/dal-go/dalgo2http v0.4.0 h1:vtkwd8x88kP4XLEZCt7kTFa5xJfQojJWJRKBHGEBg
 github.com/dal-go/dalgo2http v0.4.0/go.mod h1:9D70F2oimIPSz9r5iKki5xuepReCAMSSla9TmgmuVcs=
 github.com/dal-go/dalgo2mysql v0.2.2 h1:RLilKnl+6FBncKQ6SThVumNifwvNX0KBn0GccZe8UdQ=
 github.com/dal-go/dalgo2mysql v0.2.2/go.mod h1:R4gD1rMSghwfw06inlSMKW/AnJGvyiQqydLIciKp+PI=
-github.com/dal-go/dalgo2openvaultdb v0.4.29 h1:2kwa/wgyJSoiWW/EtftX5MS5jHT6e8MFc+WBy+BKbXs=
-github.com/dal-go/dalgo2openvaultdb v0.4.29/go.mod h1:OOLmOv3hbXlCwhhI8jKxnd3wwICiwjYnsk0z4XXJ03U=
+github.com/dal-go/dalgo2openvaultdb v0.4.30 h1:6MRE/2XMGUEQnStCwtHn5cS9w8VH6NFvE7EimTQaqEs=
+github.com/dal-go/dalgo2openvaultdb v0.4.30/go.mod h1:2CNZ1He2fOhULQbGau3/UbpsjnH4kafDj8ARfv1JBKE=
 github.com/dal-go/dalgo2postgres v0.9.4 h1:WMki+YsCbzwnl4mCU70Og3DzQWJfqzlCPZVf2beypVI=
 github.com/dal-go/dalgo2postgres v0.9.4/go.mod h1:Z9tl9l/M/A90UrKKuEWnCzOoP3U66oV7dQkUJ4A6A+Q=
 github.com/dal-go/dalgo2sql v0.29.7 h1:IPTLI3TP/WY9ldusfgIGNP7Zcmwle1Y9dDaA/7+e6A8=
