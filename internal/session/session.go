@@ -17,6 +17,9 @@ import (
 // ErrNoSession is returned by Load when no session file exists.
 var ErrNoSession = errors.New("no session; run 'sneat auth login'")
 
+// ErrSessionChanged means a refresh no longer matches the stored sign-in.
+var ErrSessionChanged = errors.New("the stored sign-in changed during refresh")
+
 // Session is the persisted authentication state.
 type Session struct {
 	Project      string    `json:"project"`
@@ -171,6 +174,15 @@ type metadata struct {
 
 // Save writes tokens to the keyring before updating non-secret metadata.
 func (s *SecureStore) Save(sess Session) error {
+	lock, err := lockSession(s.legacy.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Unlock() }()
+	return s.save(sess)
+}
+
+func (s *SecureStore) save(sess Session) error {
 	credentials, err := s.credentialStore()
 	if err != nil {
 		return err
@@ -193,48 +205,75 @@ func (s *SecureStore) Save(sess Session) error {
 	if err := credentials.Save(credential); err != nil {
 		return err
 	}
-	if err := s.saveMetadata(metadata{Project: sess.Project, CurrentSpace: sess.CurrentSpace}); err != nil {
+	replaced, err := s.saveMetadata(metadata{Project: sess.Project, CurrentSpace: sess.CurrentSpace})
+	// Once the new metadata is visible, keep its matching credentials even if
+	// a later durability check fails.
+	if err != nil && !replaced {
 		if previousErr == nil {
 			_ = credentials.Save(previous)
 		} else {
 			_ = credentials.Delete()
 		}
-		return err
 	}
-	return nil
+	return err
 }
 
-// Load returns the keyring session, migrating a legacy 0600 session only after
-// the keyring save succeeds. The legacy file remains as a recovery copy until
-// a successful logout removes it.
+// Load returns the selected session and migrates a legacy 0600 session if needed.
 func (s *SecureStore) Load() (Session, error) {
-	meta, err := s.loadMetadata()
+	lock, lockErr := openSessionLock(s.legacy.path, os.O_RDWR)
+	if errors.Is(lockErr, os.ErrNotExist) {
+		current, _, err := s.loadCurrent()
+		flags := os.O_RDWR
+		if errors.Is(err, deviceauth.ErrCredentialNotFound) {
+			// Only migration needs to create a lock on the read path.
+			if _, err = s.legacy.Load(); err == nil {
+				flags |= os.O_CREATE
+			}
+		}
+		// If a writer created the persistent lock after the first open, read
+		// again under it. A snapshot taken before any writer is coherent.
+		lock, lockErr = openSessionLock(s.legacy.path, flags)
+		if flags == os.O_RDWR && errors.Is(lockErr, os.ErrNotExist) {
+			return current, err
+		}
+	}
+	if lockErr != nil {
+		return Session{}, lockErr
+	}
+	defer func() { _ = lock.Unlock() }()
+	current, _, err := s.loadCurrent()
+	if !errors.Is(err, deviceauth.ErrCredentialNotFound) {
+		return current, err
+	}
+	legacy, err := s.legacy.Load()
 	if err != nil {
 		return Session{}, err
 	}
+	if err := s.save(legacy); err != nil {
+		return Session{}, fmt.Errorf("migrate legacy session to keyring: %w", err)
+	}
+	if err := s.legacy.Clear(); err != nil {
+		return Session{}, fmt.Errorf("remove migrated legacy session: %w", err)
+	}
+	return legacy, nil
+}
+
+func (s *SecureStore) loadCurrent() (Session, bool, error) {
+	meta, err := s.loadMetadata()
+	if err != nil {
+		return Session{}, false, err
+	}
 	if meta.Insecure {
-		return s.legacy.Load()
+		current, err := s.legacy.Load()
+		return current, true, err
 	}
 	credentials, err := s.credentialStore()
 	if err != nil {
-		return Session{}, err
+		return Session{}, false, err
 	}
 	credential, err := credentials.Load()
-	if errors.Is(err, deviceauth.ErrCredentialNotFound) {
-		legacy, legacyErr := s.legacy.Load()
-		if legacyErr != nil {
-			return Session{}, legacyErr
-		}
-		if err := s.Save(legacy); err != nil {
-			return Session{}, fmt.Errorf("migrate legacy session to keyring: %w", err)
-		}
-		if err := s.legacy.Clear(); err != nil {
-			return Session{}, fmt.Errorf("remove migrated legacy session: %w", err)
-		}
-		return legacy, nil
-	}
 	if err != nil {
-		return Session{}, err
+		return Session{}, false, err
 	}
 	return Session{
 		Project:      meta.Project,
@@ -248,7 +287,7 @@ func (s *SecureStore) Load() (Session, error) {
 		ClientID:     credential.ClientID,
 		Scopes:       append([]string(nil), credential.Scopes...),
 		TokenType:    credential.TokenType,
-	}, nil
+	}, false, nil
 }
 
 // InsecureStore is an explicit headless fallback. It records the selection in
@@ -264,6 +303,11 @@ func NewInsecureStore(legacyPath, metadataPath string) *InsecureStore {
 }
 
 func (s *InsecureStore) Save(value Session) error {
+	lock, err := lockSession(s.legacy.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Unlock() }()
 	if err := s.legacy.Save(value); err != nil {
 		return err
 	}
@@ -277,10 +321,15 @@ func (s *InsecureStore) Save(value Session) error {
 func (s *InsecureStore) Load() (Session, error) { return s.legacy.Load() }
 
 func (s *InsecureStore) Clear() error {
+	lock, err := lockSession(s.legacy.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Unlock() }()
 	if err := s.legacy.Clear(); err != nil {
 		return err
 	}
-	err := removeFileFn(s.metadataPath)
+	err = removeFileFn(s.metadataPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -290,6 +339,11 @@ func (s *InsecureStore) Clear() error {
 // Clear removes keyring, migration copy, and non-secret metadata. Local data
 // remains intact if the keyring delete itself fails.
 func (s *SecureStore) Clear() error {
+	lock, err := lockSession(s.legacy.path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Unlock() }()
 	meta, err := s.loadMetadata()
 	if err != nil {
 		return err
@@ -391,15 +445,15 @@ var jsonMarshalFn = func(v any) ([]byte, error) {
 	return jsonv2.Marshal(v, jsonv1.DefaultOptionsV1())
 }
 
-func (s *SecureStore) saveMetadata(meta metadata) error {
+func (s *SecureStore) saveMetadata(meta metadata) (replaced bool, err error) {
 	if s.metadataPath == "" {
-		return errors.New("secure session metadata path is required")
+		return false, errors.New("secure session metadata path is required")
 	}
 	data, err := jsonMarshalFn(meta)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return atomicWriteFile(s.metadataPath, data, 0o600)
+	return atomicReplaceFile(s.metadataPath, data, 0o600)
 }
 
 // The following package-level vars are test seams over the individual OS
@@ -421,46 +475,53 @@ var (
 )
 
 func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
+	_, err := atomicReplaceFile(path, data, mode)
+	return err
+}
+
+// atomicReplaceFile reports whether the new file is visible even if a later
+// filesystem operation fails.
+func atomicReplaceFile(path string, data []byte, mode os.FileMode) (replaced bool, err error) {
 	parent := filepath.Dir(path)
 	if err := mkdirAllFn(parent, 0o700); err != nil {
-		return err
+		return false, err
 	}
 	temp, err := createTempFn(parent, ".session-*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	tempPath := temp.Name()
 	defer func() { _ = os.Remove(tempPath) }()
 	if err := chmodFileFn(temp, mode); err != nil {
 		_ = temp.Close()
-		return err
+		return false, err
 	}
 	if _, err := writeFileFn(temp, data); err != nil {
 		_ = temp.Close()
-		return err
+		return false, err
 	}
 	if err := syncFileFn(temp); err != nil {
 		_ = temp.Close()
-		return err
+		return false, err
 	}
 	if err := closeFileFn(temp); err != nil {
-		return err
+		return false, err
 	}
 	if err := renameFileFn(tempPath, path); err != nil {
-		return err
+		return false, err
 	}
 	if err := chmodPathFn(path, mode); err != nil {
-		return err
+		return true, err
 	}
 	dir, err := openDirFn(parent)
 	if err != nil {
-		return err
+		return true, err
 	}
 	if err := syncDirFn(dir); err != nil {
 		_ = dir.Close()
-		return err
+		return true, err
 	}
-	return closeDirFn(dir)
+	return true, closeDirFn(dir)
 }
 
 func (s *SecureStore) loadMetadata() (metadata, error) {

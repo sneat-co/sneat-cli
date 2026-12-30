@@ -216,10 +216,15 @@ func TestSecureStore_Load_CredentialStoreError(t *testing.T) {
 }
 
 func TestSecureStore_Load_NoCredentialAndNoLegacy(t *testing.T) {
+	dir := t.TempDir()
+	legacyPath := filepath.Join(dir, "session.json")
 	store := NewSecureStore(&fakeCredentialStore{loadErr: deviceauth.ErrCredentialNotFound},
-		filepath.Join(t.TempDir(), "legacy.json"), filepath.Join(t.TempDir(), "metadata.json"))
-	if _, err := store.Load(); err == nil {
-		t.Fatal("expected error when neither keyring nor legacy has a session")
+		legacyPath, filepath.Join(dir, "metadata.json"))
+	if _, err := store.Load(); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("missing session: %v", err)
+	}
+	if _, err := os.Stat(legacyPath + ".lock"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("signed-out read should not create a lock file: %v", err)
 	}
 }
 
