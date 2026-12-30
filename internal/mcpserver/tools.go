@@ -99,7 +99,9 @@ type listItemsSetDoneOutput struct {
 
 type eventCreateOutput struct {
 	CreatedEvent
-	Link string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Link       string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Access     string `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
+	SpaceTitle string `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
 }
 
 // The hints say what a tool can do at worst. No tool reaches beyond Sneat.
@@ -134,7 +136,7 @@ func (s *server) addTools(m *mcp.Server, spaceListGuidance string) map[string]bo
 		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
 		s.listItemsSetDone)
 	add(m, s.hosted, names, "events_list", "List events", readOnly,
-		"Lists what is on in a Space from one date to another. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
+		"Lists what is on in a Space from one date to another. For a general calendar request without dates, request today through the next seven days in the Space's calendar time zone in one call. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
 		s.eventsList)
 	add(m, s.hosted, names, "event_create", "Create an event", adds,
 		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+whichSpace,
@@ -371,8 +373,9 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
 		f.text += " This Space may have no time zone of its own, so give a time_zone."
 	}
-	out.Access = s.spaces[in.SpaceID].Access
-	out.HappeningEditor = s.spaces[in.SpaceID].Calendar == "write"
+	space := s.spaces[in.SpaceID]
+	out.Access, out.SpaceTitle = space.Access, space.Title
+	out.HappeningEditor = space.Calendar == "write"
 	for i := range out.Events {
 		out.Events[i].Link = s.link(in.SpaceID, "happening", out.Events[i].ID)
 	}
@@ -388,6 +391,8 @@ func (s *server) eventCreate(ctx context.Context, in eventCreateInput) (out even
 		return s.api.CreateEvent(ctx, s.operationID(requestID, in.OperationID), event)
 	})
 	out.CreatedEvent = created
+	space := s.spaces[in.SpaceID]
+	out.Access, out.SpaceTitle = space.Access, space.Title
 	if !created.Removed {
 		out.Link = s.link(in.SpaceID, "happening", created.ID)
 	}

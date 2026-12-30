@@ -9,7 +9,9 @@ const path = require("node:path");
 const src = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const component = (file) => src(file)
   .replace("/* editorStyles */", src("editor.css"))
-  .replace("/* editorScript */", src("editor.js"));
+  .replace("/* editorScript */", src("editor.js"))
+  .replace("/* calendarUpcoming */", src("calendar-upcoming.js"))
+  .replace("/* calendarCompose */", src("calendar-compose.js"));
 const contact = {
   kind: "contact", title: "Alex Rowan", space: "Home", target: "contact",
   revision: 1, can_edit: true,
@@ -241,8 +243,9 @@ async function testCalendar(browser, width) {
   for (const fail of ["error", "missing"]) {
     await page.evaluate((kind) => { window.failOpen = kind; }, fail);
     await button("Happening details").press("Enter");
+    await page.waitForFunction(() => window.failOpen === "");
     await wait(frame.getByText("Happening details unavailable. Try again."));
-    await wait(button("Happening details").and(frame.locator(":focus")));
+    await wait(button("Happening details").and(frame.locator(":focus:enabled")));
   }
   await button("Happening details").press("Enter");
   const heading = frame.locator(".sneat-editor h1");
@@ -331,7 +334,7 @@ async function testConsent(browser, width) {
     { space_id: "club", type: "group", title: "Family" },
     ...Array.from({ length: 40 }, (_, i) => ({ space_id: "group" + i, type: "group", title: "Group " + i })),
   ];
-  let posted, grants = 0, failLoad = false;
+  let posted, grants = 0, failLoad = false, rejectConsent = false;
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
@@ -410,6 +413,10 @@ async function testConsent(browser, width) {
         : { spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
     }
     if (url.pathname === "/mcp/consent") {
+      if (rejectConsent) {
+        rejectConsent = false;
+        return route.fulfill({ status: 403, json: { error: "invalid_default_space" } });
+      }
       posted = req.postDataJSON();
       return json({ redirect: "https://sneat.fixture/approved" });
     }
@@ -427,6 +434,9 @@ async function testConsent(browser, width) {
   await button("Sign in with Apple").click(timeout);
   await button("Stop waiting").click(timeout);
   await wait(page.getByText("Stopped waiting. You can try again."));
+  await button("Sign in with Google").click(timeout);
+  await wait(page.getByText("Close the earlier sign-in window, then try again."));
+  assert.equal(grants, 0);
   await page.evaluate(() => window.completePopup());
   await page.waitForFunction(() => window.signedOut);
   assert.equal(grants, 0);
@@ -440,10 +450,16 @@ async function testConsent(browser, width) {
   assert.equal(await page.getByRole("combobox").count(), 1);
   assert.deepEqual(await defaultSpace.locator("option").evaluateAll((options) => options.map((o) => o.value)), ["", "family", "personal"]);
   assert.equal(await defaultSpace.inputValue(), "family");
+  await wait(page.getByText(/Family · Home is used when you don’t name a Space/));
   for (const space of ["Family · Home", "Personal · Self"]) {
     assert.equal(await radio("General access", "Read & write", space).isChecked(), true);
     assert.equal(await radio("Contacts", "No access", space).isChecked(), true);
   }
+  await page.emulateMedia({ forcedColors: "active" });
+  const fill = (access) => radio("General access", access)
+    .evaluate((input) => getComputedStyle(input.nextElementSibling).backgroundColor);
+  assert.notEqual(await fill("Read & write"), await fill("No access"));
+  await page.emulateMedia({ forcedColors: "none" });
   assert.equal(await page.getByText("Other Spaces (41)").evaluate((summary) => summary.parentElement.open), false);
   await page.getByText("What access includes", { exact: true }).click(timeout);
   await wait(page.getByText(/agenda and happening details, including descriptions, even without general access/));
@@ -458,12 +474,13 @@ async function testConsent(browser, width) {
   }
   await defaultSpace.selectOption("personal");
   await radio("General access", "No access", "Personal · Self").check(timeout);
-  await wait(page.getByText("Your previous choice lost general access. Choose a new default."));
+  await wait(page.locator("#default-approval-warning").getByText("Your previous choice lost general access. Choose a new default."));
   assert.equal(await approve.isDisabled(), true);
   await radio("General access", "Read & write", "Personal · Self").check(timeout);
   await defaultSpace.selectOption("personal");
   assert.equal(await approve.isEnabled(), true);
   await page.getByText("Review access for 2 Spaces", { exact: true }).click(timeout);
+  await wait(page.getByText("Default Space · Personal · Self", { exact: true }));
   await wait(page.getByText("General access · Read & write, Debtus · Read & record, Contacts · Read & edit, Happening editor · View & edit happenings, Budget · Read summaries", { exact: false }));
   assert.equal(posted, undefined);
   await noOverflow(page.locator("html"));
@@ -498,6 +515,7 @@ async function testConsent(browser, width) {
   await email.fill("person@example.invalid");
   await password.fill("fixture-password");
   await button("Sign in").click(timeout);
+  await active(button("Retry loading access settings"));
   await button("Retry loading access settings").click(timeout);
   await wait(page.getByText("person@example.invalid"));
   for (const label of ["Default Space · Personal · Self", "Debtus · Read & record", "Contacts · Read & edit",
@@ -522,6 +540,14 @@ async function testConsent(browser, width) {
   await defaultSpace.selectOption("family2");
   assert.equal(await defaultSpace.inputValue(), "family2");
   await noOverflow(page.locator("html"));
+  rejectConsent = true;
+  await approve.click(timeout);
+  await wait(page.getByText(/Space access changed while you were reviewing/));
+  assert.equal(await approve.count(), 0);
+  await active(button("Retry loading access settings"));
+  await button("Retry loading access settings").click(timeout);
+  await wait(radio("General access", "No access"));
+  assert.equal(await approve.isDisabled(), true);
   await button("Cancel").click(timeout);
   await wait(page.getByText("Fixture cancelled"));
   assert.equal(posted, saved);

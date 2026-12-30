@@ -25,6 +25,9 @@ connection can be revoked independently in **Connected assistants**.
   transfer history. Contacts can share names or allow edits after review. The
   happening editor opens details from the agenda and asks for explicit series
   scope on recurring items. Review and save are separate in both editors.
+  To add a calendar event, choose **Plan event** and **Review event**.
+  Check the details before choosing **Save event**. The local card can send
+  the reviewed draft to chat with **Send draft to chat**.
   Budget shares complete monthly summaries by currency and activity when
   supplied by the host. Expected and confirmed amounts stay separate.
   The product services enforce their own access checks.

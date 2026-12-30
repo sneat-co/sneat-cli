@@ -150,6 +150,7 @@ type UnreadableEvent struct {
 type EventsPage struct {
 	HappeningEditor bool              `json:"happening_editor,omitempty" jsonschema:"Whether the calendar card can open the happening editor for this Space."`
 	Access          string            `json:"access,omitempty" jsonschema:"Hosted permission for the displayed Space."`
+	SpaceTitle      string            `json:"space_title,omitempty" jsonschema:"The displayed Space's name, written by a person."`
 	TimeZone        string            `json:"time_zone" jsonschema:"the zone that the days and times are in"`
 	Events          []Event           `json:"events"`
 	Unreadable      []UnreadableEvent `json:"unreadable" jsonschema:"events that are stored but have no usable time. Mention them"`

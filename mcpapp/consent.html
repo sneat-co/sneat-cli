@@ -112,6 +112,15 @@
       border-color: currentColor;
       font-weight: 650;
     }
+    @media (forced-colors: active) {
+      .segment input:checked + span {
+        forced-color-adjust: none;
+        color: HighlightText;
+        background: Highlight;
+        border-color: Highlight;
+        outline-color: Highlight;
+      }
+    }
     :focus-visible, .segment input:focus-visible + span {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
@@ -185,6 +194,11 @@
       parent.append(n);
       return n;
     }
+    function showAccessRetry(message) {
+      status.textContent = message;
+      retry.hidden = false;
+      retry.focus();
+    }
     function button(parent, text, action) {
       const b = node("button", parent, text);
       b.onclick = async () => {
@@ -199,12 +213,15 @@
         try {
           await action(b);
         } catch (error) {
-          status.textContent = ["invalid_default_space", "invalid_space_access"].includes(error.message)
-            ? "Space access changed while you were reviewing. Sign in again to review the current Spaces."
-            : "Could not complete the request. Check your connections before trying again.";
-          b.disabled = false;
+          if (["invalid_default_space", "invalid_space_access"].includes(error.message)) {
+            rows.replaceChildren();
+            showAccessRetry("Space access changed while you were reviewing. Reload access settings to review the current Spaces.");
+          } else {
+            status.textContent = "Could not complete the request. Check your connections before trying again.";
+            b.disabled = false;
+          }
         } finally {
-          if (!connecting || !b.disabled) {
+          if (!connecting || !b.disabled || !b.isConnected) {
             frozen.forEach((control) => (control.disabled = false));
             switchAccount.disabled = false;
           }
@@ -339,12 +356,15 @@
       const breakdown = node("ul", review);
       const actions = node("div", rows);
       actions.className = "approval-actions";
+      const staleDefault = node("p", rows);
+      staleDefault.id = "default-approval-warning";
       const approve = button(actions, "Allow access", async () => {
         const permissions = Object.fromEntries([...choices].map(([key, levels]) => [key, Object.fromEntries(levels)]));
         const out = await post("consent", { query, ...permissions, default_space_id: defaultID });
         location.replace(out.redirect);
       });
       approve.className = "primary";
+      approve.setAttribute("aria-describedby", staleDefault.id);
       button(actions, "Cancel", () => location.replace(data.cancel));
 
       function update(updateOptions = true) {
@@ -363,16 +383,21 @@
           picker.value = defaultID;
           picker.disabled = !eligible.length;
         }
-        guidance.textContent = defaultID
-          ? "Used when you don’t name a Space. Separate permissions still apply."
-          : reviewDefault
-            ? "Your previous choice lost general access. Choose a new default."
-            : "Without a default, the assistant will ask which Space to use for general requests.";
+        const defaultSpace = eligible.find((s) => s.space_id === defaultID);
+        const defaultName = defaultSpace ? name(defaultSpace) : "";
+        const staleMessage = reviewDefault ? "Your previous choice lost general access. Choose a new default." : "";
+        const guidanceText = defaultName
+          ? defaultName + " is used when you don’t name a Space. Separate permissions still apply."
+          : staleMessage || "Without a default, the assistant will ask which Space to use for general requests.";
+        if (guidance.textContent !== guidanceText) guidance.textContent = guidanceText;
+        if (staleDefault.textContent !== staleMessage) staleDefault.textContent = staleMessage;
+        staleDefault.hidden = !reviewDefault;
         const selected = new Set([...choices.values()].flatMap((levels) => [...levels.keys()]));
         approve.disabled = !selected.size || selected.size > 100 || reviewDefault;
         count.textContent = selected.size > 100 ? "Choose up to 100 Spaces" : selected.size === 1
           ? "Review access for 1 Space" : "Review access for " + selected.size + " Spaces";
         breakdown.replaceChildren();
+        if (defaultName) node("li", breakdown, "Default Space · " + defaultName);
         if (!selected.size) node("li", breakdown, "No access selected.");
         for (const space of data.spaces.filter((s) => selected.has(s.space_id))) {
           const item = node("li", breakdown);
@@ -485,22 +510,24 @@
           el("heading").focus();
         } catch {
           rows.replaceChildren();
-          status.textContent = "Could not load access settings. Try again or switch accounts.";
-          retry.hidden = false;
+          showAccessRetry("Could not load access settings. Try again or switch accounts.");
         } finally {
           switchAccount.disabled = false;
         }
       }
-      let pending = false;
-      async function runAuthAction(signal, action) {
-        if (pending) throw new Error();
-        pending = true;
+      let pendingMessage = "";
+      async function runAuthAction(signal, action, message = "Wait for the earlier sign-in request to finish, then try again.") {
+        if (pendingMessage) {
+          status.textContent = pendingMessage;
+          throw new Error();
+        }
+        pendingMessage = message;
         status.textContent = "";
         try {
           signal.throwIfAborted();
           return await action();
         } finally {
-          pending = false;
+          pendingMessage = "";
         }
       }
       function signIn(signal, authenticate, verifiedEmailRequired = false) {
@@ -522,7 +549,7 @@
           account.textContent = user.email || "Signed in to Sneat";
           account.hidden = false;
           await loadAccessSettings();
-        });
+        }, verifiedEmailRequired ? undefined : "Close the earlier sign-in window, then try again.");
       }
       signin.actions = {
         signInWithProvider: (id, signal) =>

@@ -145,7 +145,11 @@ func (s *server) guard(tools map[string]bool) mcp.Middleware {
 				f = invalid("The call does not fit the tool: %v.", result.GetError()).(*failure)
 			}
 			s.count(call.Name, f.kind)
-			return failed(f), nil
+			refusal := failed(f)
+			if call.Name == "event_create" {
+				refusal.Meta = mcp.Meta{"sneat_event_create_error": string(f.kind)}
+			}
+			return refusal, nil
 		}
 	}
 }
