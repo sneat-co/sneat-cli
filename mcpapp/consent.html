@@ -53,7 +53,87 @@
       color: Canvas;
       border-color: transparent;
     }
-    label,
+    sneat-sign-in {
+      --sneat-sign-in-accent: var(--accent);
+      --sneat-sign-in-accent-text: Canvas;
+      --sneat-sign-in-border: var(--line);
+    }
+    h2 { font-size: 1.05rem; line-height: 1.3; margin: 0 0 10px; overflow-wrap: anywhere; }
+    fieldset { border: 0; min-width: 0; padding: 0; margin: 0; }
+    legend { font-weight: 650; font-size: 0.875rem; padding: 0; margin-bottom: 4px; }
+    #default-space { display: block; width: 100%; max-width: 100%; margin-top: 6px; }
+    #default-label { font-weight: 650; }
+    #default-help, .space-help, .permission-help, .optional-permissions { font-size: 0.875rem; }
+    #default-help, .space-help { margin: 5px 0 10px; }
+    .permission-help, .other-spaces { margin: 0 0 12px; }
+    .permission-help p { margin: 6px 0; }
+    .space-permissions, .other-spaces { border-top: 1px solid var(--line); padding: 12px 0; }
+    .primary-permissions {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+      gap: 10px 12px;
+    }
+    .segmented {
+      display: grid;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      gap: 2px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 2px;
+    }
+    .segment { position: relative; }
+    .segment input {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .segment span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+      min-height: 44px;
+      height: 100%;
+      padding: 4px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      text-align: center;
+      font-size: 0.875rem;
+      line-height: 1.15;
+    }
+    .segment input:checked + span {
+      color: var(--accent);
+      background: light-dark(#e2f5ee, #163c34);
+      border-color: currentColor;
+      font-weight: 650;
+    }
+    :focus-visible, .segment input:focus-visible + span {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    @media (forced-colors: active) {
+      .segment input:checked + span {
+        forced-color-adjust: none;
+        color: HighlightText;
+        background: Highlight;
+        border-color: Highlight;
+        outline-color: Highlight;
+      }
+    }
+    .segment input:focus-visible { outline: none; }
+    .segment input:disabled + span { opacity: 0.65; }
+    .optional-permissions { margin-top: 9px; }
+    .optional-permissions fieldset { margin-top: 8px; }
+    summary { cursor: pointer; font-weight: 650; padding: 5px 0; }
+    .other-spaces > summary { margin-bottom: 6px; }
+    .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .review-access { margin: 0 0 8px; font-size: 0.875rem; overflow-wrap: anywhere; }
+    .review-access ul { padding-inline-start: 1.25rem; margin: 0 0 8px; }
     article {
       border-top: 1px solid var(--line);
       padding: 14px 0;
@@ -66,7 +146,7 @@
       overflow-wrap: anywhere;
       white-space: pre-line;
     }
-    small {
+    small:not([hidden]) {
       display: block;
       margin: 10px 0 20px;
     }
@@ -80,60 +160,73 @@
   </style>
   <main>
     <strong>Sneat.app</strong>
-    <h1 id="heading">Connected assistants</h1>
+    <h1 id="heading" tabindex="-1">Connected assistants</h1>
     <p id="intro">
-      Choose the Google account you use for Sneat. Your Spaces stay private
-      until you choose what to share.
+      Sign in to your Sneat account to manage your connected assistants.
     </p>
-    <button class="primary" id="signin" disabled>Choose Google account</button>
-    <small id="account"></small>
+    <sneat-sign-in id="signin" providers="google.com,apple.com,microsoft.com,facebook.com,github.com" email cancelable hidden disabled></sneat-sign-in>
+    <small id="account" hidden></small>
+    <button id="switch-account" type="button" hidden disabled>Switch account</button>
+    <button id="retry" type="button" hidden>Retry loading access settings</button>
     <section id="rows"></section>
     <p id="status" role="status">Preparing sign-in…</p>
     <footer><a href="/mcp/connections">Manage assistant access</a></footer>
   </main>
+  <script defer src="/mcp/sign-in.js" integrity="__SNEAT_SIGN_IN_INTEGRITY__"></script>
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
-    import {
-      initializeAuth,
-      inMemoryPersistence,
-      browserPopupRedirectResolver,
-      signInWithPopup,
-      GoogleAuthProvider,
-    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
     const el = (id) => document.getElementById(id),
       rows = el("rows"),
       status = el("status"),
-      signin = el("signin");
+      signin = el("signin"),
+      switchAccount = el("switch-account"),
+      retry = el("retry"),
+      account = el("account");
     const connecting = location.pathname === "/mcp/authorize",
       query = connecting ? location.search.slice(1) : "";
-    let auth, user;
+    const signInIntro = connecting
+      ? "Sign in to your Sneat account to connect your assistant. Your Spaces stay private until you choose what to share."
+      : el("intro").textContent.trim();
+    el("intro").textContent = signInIntro;
+    let user;
     function node(type, parent, text = "") {
       const n = document.createElement(type);
       n.textContent = text;
       parent.append(n);
       return n;
     }
+    function showAccessRetry(message) {
+      status.textContent = message;
+      retry.hidden = false;
+      retry.focus();
+    }
     function button(parent, text, action) {
       const b = node("button", parent, text);
       b.onclick = async () => {
-        if (signin.disabled) return;
-        signin.disabled = true;
+        if (switchAccount.disabled) return;
+        switchAccount.disabled = true;
         const frozen = [
-          ...rows.querySelectorAll("button:enabled, select:enabled"),
+          ...rows.querySelectorAll("button:enabled, select:enabled, input:enabled"),
         ].filter((control) => control !== b);
         frozen.forEach((control) => (control.disabled = true));
         b.disabled = true;
         status.textContent = "";
         try {
           await action(b);
-        } catch {
-          status.textContent =
-            "Could not complete the request. Check your connections before trying again.";
-          b.disabled = false;
+        } catch (error) {
+          if ([
+            "invalid_default_space", "invalid_space_access", "invalid_debtus_access",
+            "invalid_contacts_access", "invalid_calendar_access", "invalid_budget_access",
+          ].includes(error.message)) {
+            rows.replaceChildren();
+            showAccessRetry("Space access changed while you were reviewing. Reload access settings to review the current Spaces.");
+          } else {
+            status.textContent = "Could not complete the request. Check your connections before trying again.";
+            b.disabled = false;
+          }
         } finally {
-          if (!connecting || !b.disabled) {
+          if (!connecting || !b.disabled || !b.isConnected) {
             frozen.forEach((control) => (control.disabled = false));
-            signin.disabled = false;
+            switchAccount.disabled = false;
           }
         }
       };
@@ -148,14 +241,182 @@
         },
         body: JSON.stringify(data),
       });
-      if (!result.ok) throw Error();
-      return result.json();
+      const body = await result.json();
+      if (!result.ok) throw Error(body.error);
+      return body;
+    }
+    function spaceKind(s) {
+      const kind = s.type?.toLowerCase();
+      return kind === "private" ? "personal" : kind;
     }
     function labelFor(s) {
-      const kind = s.type === "family" ? "Family"
-        : s.type === "personal" || s.type === "private" ? "Personal"
-        : s.type || "Space";
+      const type = spaceKind(s);
+      const kind = type === "family" ? "Family" : type === "personal" ? "Personal" : s.type || "Space";
       return s.title ? kind + " · " + s.title : kind + " · " + s.space_id.slice(-6);
+    }
+    const capabilities = [
+      { key: "spaces", label: "General access", read: "Read only", write: "Read & write",
+        detail: "Covers lists, calendar and assets, including notes. Changes are visible to other members." },
+      { key: "debtus", label: "Debtus", read: "Read only", write: "Read & record",
+        detail: "Read shares balances, names and transfer history including notes. Recording loans and repayments requires your confirmation." },
+      { key: "contacts", label: "Contacts", read: "Read names", write: "Read & edit",
+        detail: "Enable separately in each Space to show contact names. Edit access can update first names, last names and nicknames." },
+      { key: "calendar", label: "Happening editor", write: "View & edit happenings",
+        detail: "Shares this Space’s agenda and happening details, including descriptions, even without general access. Edit access lets the connected assistant update supported happenings." },
+      { key: "budget", label: "Budget", read: "Read summaries",
+        detail: "Shares monthly expected and confirmed amounts by activity." },
+    ];
+    function showConsent(data, name) {
+      el("heading").textContent = "Connect " + data.client;
+      el("intro").textContent =
+        "Review access for up to " + (data.offline ? "30 days" : "15 minutes") +
+        ". Continue only if you started this connection.";
+      const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key]);
+      const general = new Map(Object.entries(data.suggested_general_access || {}));
+      const choices = new Map(enabled.map(({ key }) => [key, key === "spaces" ? general : new Map()]));
+      let defaultID = "", choseDefault = false;
+      const label = node("label", rows, "Default Space");
+      label.id = "default-label";
+      label.htmlFor = "default-space";
+      const picker = node("select", rows);
+      picker.id = "default-space";
+      picker.setAttribute("aria-describedby", "default-help");
+      const guidance = node("p", rows);
+      guidance.id = "default-help";
+      guidance.setAttribute("role", "status");
+      node("p", rows, "General access covers lists, calendar and assets." +
+        (data.contacts ? " Enable Contacts separately to share contact names." : "")).className = "space-help";
+      const help = node("details", rows);
+      help.className = "permission-help";
+      node("summary", help, "What access includes");
+      for (const { label, detail } of enabled) {
+        const note = node("p", help);
+        node("strong", note, label + ". ");
+        note.append(detail);
+      }
+      if (data.client === "ChatGPT" && data.write && (data.contacts || data.calendar))
+        node("p", help, "In ChatGPT, review edits in the card and choose Save changes when you’re ready.");
+
+      const primary = enabled.filter(({ key }) => key === "spaces" || key === "contacts");
+      const optional = enabled.filter(({ key }) => key !== "spaces" && key !== "contacts");
+      function permission(parent, space, capability) {
+        const { key, label, read, write } = capability;
+        const levels = choices.get(key);
+        const group = node("fieldset", parent);
+        node("legend", group, label);
+        group.setAttribute("aria-label", label + " for " + name(space));
+        const segments = node("div", group);
+        segments.className = "segmented";
+        const options = [["", "No access"]];
+        if (read) options.push(["read", read]);
+        if (write && data.write) options.push(["write", write]);
+        for (const [level, text] of options) {
+          const option = node("label", segments);
+          option.className = "segment";
+          const radio = node("input", option);
+          radio.type = "radio";
+          radio.name = key + "-" + space.space_id;
+          radio.value = level;
+          radio.checked = (levels.get(space.space_id) || "") === level;
+          node("span", option, text);
+          radio.onchange = () => {
+            if (level) levels.set(space.space_id, level);
+            else levels.delete(space.space_id);
+            update();
+          };
+        }
+      }
+      function spacePermissions(parent, space) {
+        const section = node("section", parent);
+        section.className = "space-permissions";
+        node("h2", section, name(space));
+        const access = node("div", section);
+        access.className = "primary-permissions";
+        for (const capability of primary) permission(access, space, capability);
+        if (optional.length) {
+          const extra = node("details", section);
+          extra.className = "optional-permissions";
+          const summary = node("summary", extra, "More permissions");
+          summary.setAttribute("aria-label", "More permissions for " + name(space));
+          for (const capability of optional) permission(extra, space, capability);
+        }
+      }
+      const suggested = data.spaces.filter((s) => general.has(s.space_id));
+      const remaining = data.spaces.filter((s) => !general.has(s.space_id));
+      for (const space of suggested) spacePermissions(rows, space);
+      if (remaining.length) {
+        const others = node("details", rows);
+        others.className = "other-spaces";
+        others.open = !suggested.length && remaining.length <= 4;
+        node("summary", others, (suggested.length ? "Other Spaces" : "Choose Spaces") + " (" + remaining.length + ")");
+        for (const space of remaining) spacePermissions(others, space);
+      }
+      if (!data.spaces.length) node("p", rows, "This account has no active Spaces.");
+      const review = node("details", rows);
+      review.className = "review-access";
+      const count = node("summary", review);
+      count.setAttribute("aria-live", "polite");
+      const breakdown = node("ul", review);
+      const actions = node("div", rows);
+      actions.className = "approval-actions";
+      const staleDefault = node("p", rows);
+      staleDefault.id = "default-approval-warning";
+      const approve = button(actions, "Allow access", async () => {
+        const permissions = Object.fromEntries([...choices].map(([key, levels]) => [key, Object.fromEntries(levels)]));
+        const out = await post("consent", { query, ...permissions, default_space_id: defaultID });
+        location.replace(out.redirect);
+      });
+      approve.className = "primary";
+      approve.setAttribute("aria-describedby", staleDefault.id);
+      button(actions, "Cancel", () => location.replace(data.cancel));
+
+      function update(updateOptions = true) {
+        const eligible = data.spaces.filter((s) => general.has(s.space_id));
+        const families = eligible.filter((s) => spaceKind(s) === "family");
+        const personal = eligible.filter((s) => spaceKind(s) === "personal");
+        const preferred = families.length === 1 ? families[0]
+          : !families.length && personal.length === 1 ? personal[0] : undefined;
+        if (!choseDefault) defaultID = preferred?.space_id || "";
+        else if (!eligible.some((s) => s.space_id === defaultID)) defaultID = "";
+        const reviewDefault = choseDefault && !!eligible.length && !defaultID;
+        if (updateOptions) {
+          const blank = new Option(eligible.length ? "Choose a Space" : "Enable general access first", "");
+          blank.disabled = !!preferred || choseDefault;
+          picker.replaceChildren(blank, ...eligible.map((s) => new Option(name(s), s.space_id)));
+          picker.value = defaultID;
+          picker.disabled = !eligible.length;
+        }
+        const defaultSpace = eligible.find((s) => s.space_id === defaultID);
+        const defaultName = defaultSpace ? name(defaultSpace) : "";
+        const staleMessage = reviewDefault ? "Your previous choice lost general access. Choose a new default." : "";
+        const guidanceText = defaultName
+          ? defaultName + " is used when you don’t name a Space. Separate permissions still apply."
+          : staleMessage || "Without a default, the assistant will ask which Space to use for general requests.";
+        if (guidance.textContent !== guidanceText) guidance.textContent = guidanceText;
+        if (staleDefault.textContent !== staleMessage) staleDefault.textContent = staleMessage;
+        staleDefault.hidden = !reviewDefault;
+        const selected = new Set([...choices.values()].flatMap((levels) => [...levels.keys()]));
+        approve.disabled = !selected.size || selected.size > 100 || reviewDefault;
+        count.textContent = selected.size > 100 ? "Choose up to 100 Spaces" : selected.size === 1
+          ? "Review access for 1 Space" : "Review access for " + selected.size + " Spaces";
+        breakdown.replaceChildren();
+        if (defaultName) node("li", breakdown, "Default Space · " + defaultName);
+        if (!selected.size) node("li", breakdown, "No access selected.");
+        for (const space of data.spaces.filter((s) => selected.has(s.space_id))) {
+          const item = node("li", breakdown);
+          node("strong", item, name(space) + ". ");
+          item.append(enabled.flatMap(({ key, label, read, write }) => {
+            const level = choices.get(key).get(space.space_id);
+            return level ? [label + " · " + (level === "write" ? write : read)] : [];
+          }).join(", "));
+        }
+      }
+      picker.onchange = () => {
+        defaultID = picker.value;
+        choseDefault = !!defaultID;
+        update(false);
+      };
+      update();
     }
     async function load(cursor = "") {
       const data = await post("grants", { query, cursor });
@@ -170,61 +431,7 @@
       };
       if (!cursor) rows.replaceChildren();
       if (connecting) {
-        el("heading").textContent = "Connect " + data.client;
-        el("intro").textContent =
-          "Choose up to 100 Spaces for up to " +
-          (data.offline ? "30 days" : "15 minutes") +
-          ". Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
-        const selected = new Map();
-        const guidance = node("p", rows);
-        guidance.setAttribute("role", "status");
-        const updateDefault = () => {
-          const families = data.spaces.filter(
-            (s) => s.type === "family" && selected.has(s.space_id),
-          );
-          guidance.textContent = families.length === 1
-            ? name(families[0]) + " is the default for chat." +
-              (selected.size > 1 ? " Name another connected Space to use it instead." : "")
-            : families.length > 1
-              ? "Several Family Spaces selected. Your assistant will ask which one to use."
-              : "Connect one Family Space to use it by default. You can also choose Personal or another Space.";
-        };
-        updateDefault();
-        for (const s of data.spaces) {
-          const row = node("label", rows);
-          node("span", row, name(s));
-          const control = node("select", row);
-          control.add(new Option("No access", ""));
-          control.add(new Option("Read only", "read"));
-          if (data.write) control.add(new Option("Read & write", "write"));
-          control.onchange = () => {
-            if (control.value) selected.set(s.space_id, control.value);
-            else selected.delete(s.space_id);
-            updateDefault();
-            approve.disabled = !selected.size || selected.size > 100;
-            approve.textContent = "Allow access (" + selected.size + ")";
-          };
-        }
-        if (!data.spaces.length)
-          node("p", rows, "This account has no active Spaces.");
-        const approve = button(rows, "Allow access", async () => {
-          approve.setAttribute("aria-busy", "true");
-          try {
-            const out = await post("consent", {
-              query,
-              spaces: Object.fromEntries(selected),
-            });
-            location.replace(out.redirect);
-          } finally {
-            approve.removeAttribute("aria-busy");
-          }
-        });
-        approve.className = "primary";
-        approve.disabled = true;
-        button(rows, "Cancel", () => {
-          if (approve.getAttribute("aria-busy") === "true") return;
-          location.replace(data.cancel);
-        });
+        showConsent(data, name);
       } else {
         el("intro").textContent =
           "Disconnecting stops future requests. It won’t remove any information already shared in a chat.";
@@ -253,15 +460,17 @@
                   : (c.pending ? "Finish setup by " : "Until ") +
                     new Date(c.expires).toLocaleString()),
           );
+          if (c.default_space_id)
+            node("small", desc, "Default Space · " + (names.get(c.default_space_id) || "Unavailable Space"));
           node(
             "small",
             desc,
-            Object.entries(c.spaces)
-              .map(
-                ([id, level]) =>
-                  (names.get(id) || "Unavailable Space") + " · " + level,
-              )
-              .join("\n"),
+            capabilities.flatMap(({ key, label, read, write }) =>
+              Object.entries(c[key] || {}).map(([id, level]) =>
+                (names.get(id) || "Unavailable Space") + " · " + label + " · " +
+                  (level === "write" ? write : read),
+              ),
+            ).join("\n"),
           );
           if (!expired && !c.revoked)
             button(row, "Disconnect", async (b) => {
@@ -277,35 +486,107 @@
       }
     }
     try {
+      // Firebase popups pass the page URL to the auth handler. Keep the
+      // assistant's request in this page's memory before loading the SDK.
+      if (location.search || location.hash)
+        history.replaceState(null, "", location.pathname);
       if (connecting && !query) throw Error();
-      const app = initializeApp(
-        await (await fetch("/oauth/firebase-config")).json(),
-      );
-      auth = initializeAuth(app, {
-        persistence: inMemoryPersistence,
-        popupRedirectResolver: browserPopupRedirectResolver,
+      const { createFirebaseSignInActions } = globalThis.SneatMCPAuth;
+      const [{ initializeApp }, sdk, config] = await Promise.all([
+        import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js"),
+        fetch("/oauth/firebase-config"),
+      ]);
+      if (!config.ok) throw Error();
+      const auth = sdk.initializeAuth(initializeApp(await config.json()), {
+        persistence: sdk.inMemoryPersistence,
+        popupRedirectResolver: sdk.browserPopupRedirectResolver,
       });
-      signin.disabled = false;
-      status.textContent = "";
-      signin.onclick = async () => {
-        signin.disabled = true;
-        rows.replaceChildren();
-        el("account").textContent = "";
+      const firebaseActions = createFirebaseSignInActions(auth, sdk);
+      async function loadAccessSettings() {
+        switchAccount.disabled = true;
+        retry.hidden = true;
+        status.textContent = "Loading access settings…";
+        try {
+          await load();
+          status.textContent = "";
+          el("heading").focus();
+        } catch {
+          rows.replaceChildren();
+          showAccessRetry("Could not load access settings. Try again or switch accounts.");
+        } finally {
+          switchAccount.disabled = false;
+        }
+      }
+      let pendingMessage = "";
+      async function runAuthAction(signal, action, message = "Wait for the earlier sign-in request to finish, then try again.") {
+        if (pendingMessage) {
+          status.textContent = pendingMessage;
+          throw new Error();
+        }
+        pendingMessage = message;
         status.textContent = "";
         try {
-          const provider = new GoogleAuthProvider();
-          provider.setCustomParameters({ prompt: "select_account" });
-          user = (await signInWithPopup(auth, provider)).user;
-          el("account").textContent = user.email;
-          signin.textContent = "Switch account";
-          await load();
-        } catch {
-          status.textContent =
-            "Unable to load access settings. Check your sign-in or restart the connection from your assistant.";
+          signal.throwIfAborted();
+          return await action();
         } finally {
-          signin.disabled = false;
+          pendingMessage = "";
         }
+      }
+      function signIn(signal, authenticate, verifiedEmailRequired = false) {
+        return runAuthAction(signal, async () => {
+          const { user: candidate } = await authenticate();
+          try {
+            signal.throwIfAborted();
+            if (verifiedEmailRequired && !candidate.emailVerified) {
+              status.textContent = "Verify your email address in Sneat before connecting an assistant.";
+              return;
+            }
+            user = candidate;
+          } finally {
+            if (user !== candidate && auth.currentUser === candidate)
+              await sdk.signOut(auth);
+          }
+          signin.hidden = true;
+          switchAccount.hidden = false;
+          account.textContent = user.email || "Signed in to Sneat";
+          account.hidden = false;
+          await loadAccessSettings();
+        }, verifiedEmailRequired ? undefined : "Close the earlier sign-in window, then try again.");
+      }
+      signin.actions = {
+        signInWithProvider: (id, signal) =>
+          signIn(signal, () => firebaseActions.signInWithProvider(id)),
+        signInWithEmail: (email, password, signal) =>
+          signIn(signal, () => firebaseActions.signInWithEmail(email, password), true),
+        resetPassword: (email, signal) =>
+          runAuthAction(signal, () => firebaseActions.resetPassword(email)),
       };
+      retry.onclick = loadAccessSettings;
+      switchAccount.onclick = async () => {
+        switchAccount.disabled = true;
+        retry.hidden = true;
+        status.textContent = "";
+        try {
+          await sdk.signOut(auth);
+        } catch {
+          status.textContent = "Could not switch accounts. Try again.";
+          switchAccount.disabled = false;
+          return;
+        }
+        user = undefined;
+        rows.replaceChildren();
+        account.textContent = "";
+        account.hidden = true;
+        switchAccount.hidden = true;
+        el("heading").textContent = "Connected assistants";
+        el("intro").textContent = signInIntro;
+        signin.hidden = false;
+        signin.focus();
+      };
+      signin.hidden = false;
+      signin.disabled = false;
+      status.textContent = "";
     } catch {
       status.textContent =
         "Start a new connection from your assistant or try again later.";
