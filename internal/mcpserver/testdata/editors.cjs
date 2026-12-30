@@ -1,0 +1,323 @@
+// Run with Node, Playwright and Chromium installed. All host and OAuth responses
+// are synthetic, and browser network requests are intercepted.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const src = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+const component = (file) => src(file)
+  .replace("/* editorStyles */", src("editor.css"))
+  .replace("/* editorScript */", src("editor.js"));
+const contact = {
+  kind: "contact", title: "Alex Rowan", space: "Home", target: "contact",
+  revision: 1, can_edit: true,
+  reason: "The separate display name stays the same when you edit these names.",
+  fields: [
+    { key: "first_name", label: "First name", value: "Alex", input: "text" },
+    { key: "last_name", label: "Last name", value: "Rowan", input: "text" },
+    { key: "full_name", label: "Display name", value: "Alex Rowan" },
+  ],
+};
+const happening = {
+  kind: "happening", title: "Swim practice", space: "Home", target: "swim",
+  revision: "r1", scope: "series", can_edit: true, time_zone: "Europe/Dublin",
+  fields: [{ key: "title", label: "Title", value: "Swim practice", input: "text" }],
+};
+const date = "2026-12-30";
+const input = { space_id: "family", from: date, to: date, time_zone: "Europe/Dublin" };
+const agenda = {
+  access: "none", happening_editor: true, time_zone: input.time_zone, unreadable: [],
+  events: [{
+    event_id: "swim", title: "Swim practice", start: date + "T09:00:00+00:00",
+    end: date + "T10:00:00+00:00", repeats: true, status: "active",
+  }],
+};
+const club = { kind: "contacts", space: "Home" };
+const contacts = { contacts: [{ id: "contact", title: "Alex Rowan" }] };
+const timeout = { timeout: 5000 };
+
+async function active(locator) {
+  const actual = await locator.evaluate((node) => new Promise((resolve) => {
+    const start = performance.now();
+    function check() {
+      const current = node.ownerDocument.activeElement;
+      if (node === current) resolve(null);
+      else if (performance.now() - start > 1000)
+        resolve({ expected: node.outerHTML.slice(0, 180), actual: current?.outerHTML.slice(0, 180) });
+      else requestAnimationFrame(check);
+    }
+    check();
+  }));
+  assert.equal(actual, null, JSON.stringify(actual));
+}
+async function wait(locator) {
+  await locator.waitFor({ state: "visible", ...timeout });
+}
+async function noOverflow(locator) {
+  assert.equal(await locator.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+}
+
+async function editorPage(browser, width, which) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  await page.route("**/*", (route) => route.abort());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setContent(
+    '<style>body{margin:0}iframe{display:block;width:100%;height:760px;border:0}</style>' +
+    '<textarea aria-label="Chat message"></textarea><iframe title="Sneat card" sandbox="allow-scripts"></iframe>',
+  );
+  await page.getByRole("textbox", { name: "Chat message" }).focus();
+  await page.evaluate(({ html, which, input, agenda, contact, happening, club, contacts, width }) => {
+    const frame = document.querySelector("iframe");
+    let card = which === "contact" ? contact : happening;
+    let review;
+    window.calls = [];
+    window.staleSave = false;
+    const packet = (p) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...p }, "*");
+    const notify = (method, params) => packet({ method: "ui/notifications/" + method, params });
+    const data = (card) => ({ _meta: { sneat_card: card } });
+    addEventListener("message", async ({ source, data: m }) => {
+      if (source !== frame.contentWindow) return;
+      if (m.method === "ui/notifications/initialized") {
+        notify("tool-input", { arguments: input });
+        notify("tool-result", which === "contact"
+          ? { ...data(club), structuredContent: contacts }
+          : { structuredContent: agenda });
+        return;
+      }
+      if (!m.id) return;
+      let result = {};
+      if (m.method === "ui/initialize") result = {
+        hostCapabilities: { updateModelContext: {}, message: {} },
+        hostContext: { theme: width < 500 ? "dark" : "light" },
+      };
+      if (m.method === "tools/call") {
+        const { name, arguments: args } = m.params;
+        calls.push({ name, args });
+        if (name === "contacts_search") result = { ...data(club), structuredContent: contacts };
+        if (name.endsWith("_open")) result = data(card);
+        if (name.endsWith("_preview")) {
+          const after = { ...card, fields: card.fields.map((field) => ({
+            ...field, value: args[field.key] ?? field.value,
+          })) };
+          review = { before: card, after, proof: "synthetic-expiring-proof" };
+          result = data(review);
+        }
+        if (name.endsWith("_save")) {
+          await new Promise((resolve) => setTimeout(resolve, 220));
+          if (window.staleSave) {
+            window.staleSave = false;
+            card = { ...card, fields: card.fields.map((field, i) => i === 0
+              ? { ...field, value: "Changed elsewhere" } : field) };
+            result = data({ stale: true });
+          } else {
+            card = review.after;
+            result = data(card);
+          }
+        }
+        if (name === "events_list") result = {
+          structuredContent: { ...agenda, events: [{ ...agenda.events[0], title: card.fields[0].value }] },
+        };
+      }
+      packet({ id: m.id, result });
+    });
+    frame.srcdoc = html;
+  }, {
+    html: component(which === "contact" ? "editor.html" : "calendar.html"),
+    which, input, agenda, contact, happening, club, contacts, width,
+  });
+  return { page, frame: page.frameLocator("iframe"), errors };
+}
+
+async function testContacts(browser, width) {
+  const { page, frame, errors } = await editorPage(browser, width, "contact");
+  const button = (name) => frame.getByRole("button", { name, exact: true });
+  const first = frame.getByLabel("First name", { exact: true });
+  const search = frame.getByRole("searchbox", { name: "Search names" });
+  await wait(search);
+  await active(page.getByRole("textbox", { name: "Chat message" }));
+  await page.keyboard.press("Tab");
+  await active(search);
+  await search.fill("Alex");
+  await search.press("Enter");
+  await page.waitForFunction(() => calls.some(({ name, args }) => name === "contacts_search" && args.query === "Alex"));
+  await wait(button("Alex Rowan"));
+  await active(search);
+  await button("Alex Rowan").press("Enter");
+  await wait(button("Edit"));
+  await active(frame.getByRole("heading", { name: "Alex Rowan" }));
+  await button("Edit").press("Enter");
+  await wait(first);
+  await active(first);
+  await button("Review changes").press("Enter");
+  await wait(frame.getByText("Change a field to review it."));
+  await active(first);
+  await first.fill("Avery <b>");
+  await button("Review changes").press("Enter");
+  await wait(button("Save changes"));
+  await active(frame.getByRole("heading", { name: "Review changes" }));
+  await wait(frame.getByText("After Avery <b>"));
+  await wait(frame.getByText("Unchanged display name"));
+  await wait(frame.locator("dd").getByText("Alex Rowan", { exact: true }));
+  await wait(frame.getByText(/Home · Alex Rowan/));
+  await noOverflow(frame.locator("html"));
+  await button("Back to edit").press("Enter");
+  await active(first);
+  assert.equal(await first.inputValue(), "Avery <b>");
+  await button("Cancel").press("Enter");
+  await active(button("Edit"));
+  assert.equal((await page.evaluate(() => calls.filter(({ name }) => name.endsWith("_save")))).length, 0);
+  await button("Edit").press("Enter");
+  assert.equal(await first.inputValue(), "Alex");
+  await first.fill("Avery");
+  await button("Review changes").press("Enter");
+  await page.evaluate(() => { window.staleSave = true; });
+  await button("Save changes").press("Enter");
+  await wait(frame.getByText("Saving changes…"));
+  await wait(button("Reload"));
+  await active(button("Reload"));
+  await button("Reload").press("Enter");
+  await wait(frame.getByText("Changed elsewhere", { exact: true }));
+  await button("Edit").press("Enter");
+  await first.fill("Avery");
+  await button("Review changes").press("Enter");
+  await button("Save changes").press("Enter");
+  const saved = frame.getByRole("status").filter({ hasText: "Contact saved." });
+  await wait(saved);
+  await active(saved);
+  const saves = await page.evaluate(() => calls.filter(({ name }) => name === "contact_edit_save"));
+  assert.equal(saves.length, 2);
+  assert.deepEqual(saves[1].args, {
+    space_id: "family", contact_id: "contact", revision: 1, first_name: "Avery", proof: "synthetic-expiring-proof",
+  });
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`Contacts ${width}px: expected keyboard entry, focus recovery, exact review, stale reload and explicit Save; observed all.`);
+}
+
+async function testCalendar(browser, width) {
+  const { page, frame, errors } = await editorPage(browser, width, "happening");
+  const button = (name) => frame.getByRole("button", { name, exact: true });
+  await frame.getByRole("button", { name: /Swim practice/ }).press("Enter");
+  await button("Happening details").press("Enter");
+  const heading = frame.locator(".sneat-editor h1");
+  await wait(heading);
+  await active(heading);
+  await button("Back to calendar").press("Enter");
+  await wait(button("Happening details"));
+  await active(button("Happening details"));
+  await button("Happening details").press("Enter");
+  await wait(heading);
+  await active(heading);
+  assert.equal(await button("Plan another event").count(), 0);
+  await button("Edit").press("Enter");
+  const title = frame.getByLabel("Title", { exact: true });
+  const series = frame.getByLabel("Apply changes to the entire series");
+  await active(title);
+  await title.fill("Swim training");
+  await button("Review changes").press("Enter");
+  await active(series);
+  assert.equal((await page.evaluate(() => calls.filter(({ name }) => name.endsWith("_preview")))).length, 0);
+  await series.check();
+  await title.fill(" ");
+  await button("Review changes").press("Enter");
+  await active(title);
+  await title.fill("Swim training");
+  await button("Review changes").press("Enter");
+  await wait(frame.getByText("These changes apply to the entire series."));
+  await wait(frame.getByText(/Home · Swim practice · Europe\/Dublin/));
+  await noOverflow(frame.locator("html"));
+  await wait(frame.getByText("Before Swim practice"));
+  await wait(frame.getByText("After Swim training"));
+  await button("Save changes").press("Enter");
+  await wait(frame.getByText("Happening saved."));
+  const writes = await page.evaluate(() => calls.filter(({ name }) => name === "happening_edit_save"));
+  assert.deepEqual(writes.map(({ args }) => [args.scope, args.title, args.space_id]), [
+    ["series", "Swim training", "family"],
+  ]);
+  await button("Back to calendar").press("Enter");
+  await wait(frame.getByRole("button", { name: /Swim training/ }));
+  await active(frame.locator('[aria-pressed="true"]'));
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`Calendar ${width}px: expected editor entry, required series scope, field error focus, exact review and explicit Save; observed all.`);
+}
+
+async function testConsent(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const consent = src("../../mcpapp/consent.html");
+  const spaces = [
+    { space_id: "family", type: "family", title: "Home" },
+    { space_id: "personal", type: "personal", title: "Self" },
+  ];
+  let posted;
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    const req = route.request();
+    const text = (body, contentType) => route.fulfill({ contentType, body });
+    const json = (body) => route.fulfill({ json: body });
+    if (url.pathname === "/mcp/authorize" || url.pathname === "/mcp/connections") {
+      return text(consent, "text/html");
+    }
+    if (url.pathname.endsWith("/firebase-app.js")) {
+      return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, contentType: "text/javascript", body: "export const initializeApp = () => ({});" });
+    }
+    if (url.pathname.endsWith("/firebase-auth.js")) {
+      return route.fulfill({
+        headers: { "Access-Control-Allow-Origin": "*" }, contentType: "text/javascript",
+        body: `export const initializeAuth = () => ({}), inMemoryPersistence = {}, browserPopupRedirectResolver = {};
+          export const signInWithPopup = () => ({user: {email: "person@example.invalid", getIdToken: () => "synthetic"}});
+          export class GoogleAuthProvider {setCustomParameters() {}}`,
+      });
+    }
+    if (url.pathname === "/oauth/firebase-config") return json({});
+    if (url.pathname === "/mcp/grants") return json(req.postDataJSON().query
+      ? { client: "ChatGPT", spaces, write: true, debtus: true, contacts: true, calendar: true, budget: true }
+      : { spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
+    if (url.pathname === "/mcp/consent") {
+      posted = req.postDataJSON();
+      return json({ redirect: "https://sneat.fixture/approved" });
+    }
+    if (url.pathname === "/approved") return text("Fixture approved", "text/html");
+    return route.abort();
+  });
+  await page.goto("https://sneat.fixture/mcp/authorize?state=synthetic");
+  await page.getByRole("button", { name: "Choose Google account" }).click(timeout);
+  const family = page.getByRole("group", { name: "Family · Home" });
+  await wait(family);
+  assert.deepEqual(await page.getByRole("combobox").evaluateAll((controls) => controls.map((c) => c.value)), Array(10).fill(""));
+  await family.getByLabel("Debtus").selectOption("write");
+  await family.getByLabel("Contacts").selectOption("write");
+  await family.getByLabel("Happening editor").selectOption("write");
+  await family.getByLabel("Budget").selectOption("read");
+  await noOverflow(page.locator("html"));
+  await page.getByRole("button", { name: "Allow access (1)" }).click(timeout);
+  await wait(page.getByText("Fixture approved"));
+  assert.deepEqual(posted.contacts, { family: "write" });
+  assert.deepEqual(posted.calendar, { family: "write" });
+  assert.deepEqual(posted.budget, { family: "read" });
+  assert.deepEqual(posted.spaces, {});
+  await page.goto("https://sneat.fixture/mcp/connections");
+  await page.getByRole("button", { name: "Choose Google account" }).click(timeout);
+  for (const label of ["Debtus · Read & record", "Contacts · Read & edit names",
+    "Happening editor · View & edit happenings", "Budget · Read summaries"]) {
+    await wait(page.getByText(new RegExp(label)));
+  }
+  await noOverflow(page.locator("html"));
+  await page.close();
+  console.log(`Consent ${width}px: expected all choices off, one Space counted, matching manager labels and no overflow; observed all.`);
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE || undefined });
+  try {
+    for (const width of [320, 960]) {
+      await testContacts(browser, width);
+      await testCalendar(browser, width);
+      await testConsent(browser, width);
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch((err) => { console.error(err); process.exitCode = 1; });

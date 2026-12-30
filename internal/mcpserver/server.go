@@ -46,8 +46,7 @@ type Options struct {
 }
 
 type server struct {
-	debtus     map[string]string
-	access     map[string]string
+	spaces     map[string]Space
 	hosted     bool
 	api        API
 	appURL     string
@@ -69,7 +68,7 @@ type server struct {
 // them.
 func New(o Options) *mcp.Server {
 	s := &server{
-		debtus: make(map[string]string), access: make(map[string]string), hosted: o.Hosted, api: o.API, appURL: o.AppURL, signInHelp: o.SignInHelp, gate: o.Gate, count: o.Count, clock: o.Clock,
+		spaces: make(map[string]Space), hosted: o.Hosted, api: o.API, appURL: o.AppURL, signInHelp: o.SignInHelp, gate: o.Gate, count: o.Count, clock: o.Clock,
 		changes: make(map[changeKey]*openChange), spaceTypes: make(map[string]string),
 	}
 	if s.appURL == "" {
@@ -86,7 +85,7 @@ func New(o Options) *mcp.Server {
 	}
 	guidance := instructions
 	if o.Hosted {
-		guidance += " Use a fresh operation_id UUID per new change. Reuse it for retries, even across sessions. For Debtus use only separately enabled Spaces. Extract known details, ask only for missing or ambiguous ones, never treat a draft as a saved record, and show history only when requested. For calendar questions, show the interactive agenda and summarize only the highlights."
+		guidance += " For tools with an operation_id use a fresh UUID per intentional action and reuse it for retries, even across sessions. For Debtus, contact profiles, happening edits and Budget use the capability shown for that Space in spaces_list. For an unqualified request use the sole connected Family only if it has the required access. Ask when Family is unavailable or ambiguous. For Debtus retain the same intent_id across edits and retries of the same operation and target. Extract known details, ask only for missing or ambiguous ones, never treat a draft as a saved record, and show history only when requested. For calendar questions, show the interactive agenda and summarize only the highlights."
 	}
 	m := mcp.NewServer(
 		&mcp.Implementation{Name: "sneat", Title: "Sneat", Version: o.Version, WebsiteURL: s.appURL},
@@ -95,8 +94,7 @@ func New(o Options) *mcp.Server {
 			Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
 		})
 	for _, space := range o.KnownSpaces {
-		s.access[space.ID] = space.Access
-		s.debtus[space.ID] = space.Debtus
+		s.spaces[space.ID] = space
 	}
 	s.rememberSpaces(o.KnownSpaces)
 	registerCalendar(m)

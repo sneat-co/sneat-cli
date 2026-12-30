@@ -8,8 +8,8 @@ connection can be revoked independently in **Connected assistants**.
   MCP requests require OAuth, including initialization and listing tools. The request origin is checked at the host.
 - Consent and connection management run on `https://auth.sneat.co/mcp`.
   Google account selection is explicit. Every Space starts unselected.
-  Family and Personal appear first. One connected Family Space is the
-  default for chat. Explicit requests take priority. Multiple or missing
+  Family and Personal appear first. One Family Space with general access is the
+  default for lists, calendar and assets. Explicit requests take priority. Multiple or missing
   Family Spaces require clarification for an unqualified request.
   Tools still require the selected Space ID and enforce its permissions.
   General read includes notes. General write covers lists, calendars and
@@ -17,15 +17,22 @@ connection can be revoked independently in **Connected assistants**.
   for balance and history access or for also recording loans and repayments.
   It starts off for every Space, including existing connections. Recording
   requires confirmation in the card. Only an explicit history request reads
-  transfer history. The product services enforce their own access checks.
+  transfer history. Contacts can share names or allow edits after review. The
+  happening editor opens details from the agenda and asks for explicit series
+  scope on recurring items. Review and save are separate in both editors.
+  Budget shares complete monthly summaries by currency and activity when
+  supplied by the host. Expected and confirmed amounts stay separate.
+  The product services enforce their own access checks.
 - ChatGPT and Claude have fixed public client IDs and exact HTTPS callbacks.
   The authorization code lasts five minutes and uses S256 PKCE. Access lasts
   at most 15 minutes. Refresh requires offline_access and rotates both opaque proofs. A reused code with valid PKCE or replay of the previous refresh proof revokes the grant. After a lost exchange response, reconnect instead of retrying.
   With offline access, consent lasts up to 30 days. Without it, consent ends
   after 15 minutes. Revocation takes effect immediately in either case.
-- The assistant supplies a new UUID for each intentional change. Retries reuse
-  that UUID across instances and use the product's existing request receipts.
-  Calendar drafts go back to chat for review before any write.
+- Tools accepting an `operation_id` use a new UUID for each intentional change
+  and retain it across retries. Debtus uses its own `intent_id`, retained across
+  edits and retries of the same operation and target. The two profile editors
+  use a short-lived review proof and recheck the record revision in the existing
+  service on Save changes.
 
 ## Storage specification
 
@@ -34,20 +41,26 @@ On 2026-12-29 the owner approved the following layout with “Approve this layou
 One private document at `ext/auth/authMCPGrants/{randomConnectionID}` holds
 one owner's connection. For example, ChatGPT for user-42 with Home write
 access and Club read access, its approved callback, resource, scope, dates,
-revocation state and proof hashes, including the code and previous refresh proof. A grant holds at most 100 distinct Spaces across both kinds of access.
+revocation state and proof hashes, including the code and previous refresh proof.
+A grant holds at most 100 distinct Spaces across all types of access.
 On 2026-12-30 the owner approved the additional Debtus choices with
 “Approve separate Debtus permissions”. Those choices live in the existing
-grant. It never stores raw credentials, entry contents or chat history.
+grant. On 2026-12-30 the owner replied “Approve these separate optional
+permissions” for contacts, calendar editing and read-only budget summaries.
+Each is an optional per-Space choice on that same record and defaults off on
+existing connections. Calendar editing access also opens the calendar agenda
+for that Space. The grant stores choices, including Family contact edits,
+calendar edits and read-only budget with Personal off, and never stores raw
+credentials, contact details, amounts, entry contents or chat history.
 There is no shared growing record, new index or migration.
 
 Consent presents the full Space list and inserts one connection document.
 Each authenticated MCP request reads one grant by key. Tool and resource
 discovery needs no membership reads. A permitted tool call checks the
-current active membership in one Space by key. A call outside its grant
-makes no Space lookup. The `spaces_list` tool checks each distinct Space
-in the grant once, with a maximum of 100 keyed membership reads. The
-connected Family default reflects current memberships and never bypasses
-Debtus consent. Reading a balance adds one Debtus Space record read.
+current active membership in one Space by key. A call outside its grant makes no Space lookup.
+The `spaces_list` tool checks each distinct Space in the grant once in a
+keyed batch, with a maximum of 100 membership reads. Separate product
+access is listed beside general access and never inherits it. Reading a balance adds one Debtus Space record read.
 Opening the person breakdown reads the balance record and one shared
 name directory when there are contacts. Exchange, refresh and disconnect
 each read and update one grant transactionally. The owner
@@ -61,4 +74,6 @@ when a document remains stored. This release does not delete expired records.
 `go test -race ./mcpapp ./internal/mcpserver` runs the in-memory authorization,
 transport and tool tests. With Playwright and Chromium available,
 `node internal/mcpserver/testdata/calendar.cjs` exercises the sandboxed
-calendar at phone and desktop widths using synthetic data.
+calendar at phone and desktop widths using synthetic data. Run
+`node internal/mcpserver/testdata/editors.cjs` to exercise consent,
+connection settings and both editors with intercepted requests.
