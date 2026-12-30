@@ -38,7 +38,7 @@ type erroringDeviceFlow struct {
 func (f erroringDeviceFlow) Run(context.Context, io.Writer, io.Writer) (sneatauth.Result, error) {
 	return f.res, f.runErr
 }
-func (f erroringDeviceFlow) Logout(context.Context) error { return f.logoutErr }
+func (f erroringDeviceFlow) Logout(context.Context, session.Session) error { return f.logoutErr }
 
 // --- authLogin gaps ---
 

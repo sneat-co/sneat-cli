@@ -29,7 +29,7 @@ const (
 )
 
 type spaceInput struct {
-	SpaceID string `json:"space_id" jsonschema:"the exact enabled Space ID from spaces_list"`
+	SpaceID string `json:"space_id" jsonschema:"Exact authorized Space ID known in this conversation and connection. Discover with spaces_list if unresolved."`
 }
 
 type cardSession struct {
@@ -86,8 +86,12 @@ func addCardTool[In any](m *mcp.Server, tool cardTool, call func(context.Context
 		meta["ui"] = ui
 	}
 	openWorld := false
+	description := tool.description
+	if !tool.appOnly {
+		description += mcpserver.SpaceTargetHint
+	}
 	mcp.AddTool(m, &mcp.Tool{
-		Name: tool.name, Title: tool.title, Description: tool.description, Meta: meta,
+		Name: tool.name, Title: tool.title, Description: description, Meta: meta,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: !tool.write, OpenWorldHint: &openWorld},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		result, err := call(ctx, in)
@@ -101,7 +105,7 @@ type cardMessage string
 func (m cardMessage) Error() string { return string(m) }
 
 const (
-	errAccess  = cardMessage("Choose a Space with the required permission in Connected assistants.")
+	errAccess  = cardMessage("Access to this Space was refused. Check the required permission in Connected assistants before retrying.")
 	errLoad    = cardMessage("This item is unavailable. Reopen it and try again.")
 	errPreview = cardMessage("Could not review these changes. Check the fields and try again.")
 	errSave    = cardMessage("Could not verify the save. Reload the item to check the current values.")
@@ -207,7 +211,7 @@ var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 func registerBudget(m *mcp.Server, s cardSession, budget *BudgetService) {
 	addCardTool(m, cardTool{name: toolBudgetSummary, title: "Read budget summary",
-		description: "Read monthly expected and confirmed amounts by currency and activity for the specified Space. Keep the two columns separate, and never describe unavailable values as zero. Only use an explicit Space or an authorized unambiguous Family Space."},
+		description: "Read monthly expected and confirmed amounts by currency and activity for the specified Space. Keep the two columns separate, and never describe unavailable values as zero."},
 		func(ctx context.Context, in budgetInput) (*mcp.CallToolResult, error) {
 			if !s.allows(in.SpaceID, s.space.Budget) {
 				return nil, errAccess

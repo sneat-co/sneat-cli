@@ -29,13 +29,14 @@ type fakeSneat struct {
 	// loseAnswers is how many of the next changes are made without an answer.
 	loseAnswers int
 	// down makes every call fail.
-	down     bool
-	changes  []string // the request ID of each change that arrived
-	receipts map[string]receipt
-	items    []obj
-	events   []dto4calendarius.CreateHappeningRequest
-	car      obj
-	revision int
+	down       bool
+	otherToken string   // a second account with access to the same Space
+	changes    []string // the request ID of each change that arrived
+	receipts   map[string]receipt
+	items      []obj
+	events     []dto4calendarius.CreateHappeningRequest
+	car        obj
+	revision   int
 }
 
 type receipt struct {
@@ -68,7 +69,7 @@ func (f *fakeSneat) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusServiceUnavailable)
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer token" {
+	if auth := r.Header.Get("Authorization"); auth != "Bearer token" && (f.otherToken == "" || auth != "Bearer "+f.otherToken) {
 		refuse(http.StatusUnauthorized)
 		return
 	}

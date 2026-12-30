@@ -25,7 +25,7 @@ type fakeDeviceFlow struct {
 func (f fakeDeviceFlow) Run(context.Context, io.Writer, io.Writer) (sneatauth.Result, error) {
 	return f.res, nil
 }
-func (f fakeDeviceFlow) Logout(context.Context) error { return f.logoutErr }
+func (f fakeDeviceFlow) Logout(context.Context, session.Session) error { return f.logoutErr }
 
 type fakeBrowserFlow struct{ res browserauth.Result }
 

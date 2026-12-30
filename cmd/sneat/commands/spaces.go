@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-cli/internal/session"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/spf13/cobra"
@@ -33,8 +34,7 @@ func spaceUse(env Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sess.CurrentSpace = args[0]
-			if err := env.Store.Save(sess); err != nil {
+			if err := session.SetCurrentSpaceIfCurrent(env.Store, sess, args[0]); err != nil {
 				return err
 			}
 			return outputCurrentSpace(cmd, args[0])

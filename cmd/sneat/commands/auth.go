@@ -146,15 +146,15 @@ func authLogout(env Env, insecureStorage *bool) *cobra.Command {
 			}
 			// Password sessions have no device grant to revoke. Their ordinary
 			// Firebase session can be removed locally; device sessions always
-			// revoke remotely before Client.Logout deletes local storage.
+			// revoke remotely before removing the selected local session.
 			if sess.Issuer == "" || sess.ClientID == "" {
-				return store.Clear()
+				return session.ClearIfCurrent(store, sess)
 			}
 			flow, err := env.NewDeviceFlow(configFromCmd(cmd, env.Getenv), sess.Issuer, store)
 			if err != nil {
 				return err
 			}
-			return flow.Logout(cmd.Context())
+			return flow.Logout(cmd.Context(), sess)
 		},
 	}
 }
