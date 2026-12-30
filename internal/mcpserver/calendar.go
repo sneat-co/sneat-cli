@@ -9,10 +9,10 @@ import (
 )
 
 // Changing the resource URI invalidates cached views in hosts.
-const calendarURI = "ui://sneat/calendar-2.html"
+const calendarURI = "ui://sneat/calendar-3.html"
 
 // EditorURI presents contact search, contact profiles and happening details.
-const EditorURI = "ui://sneat/editor-1.html"
+const EditorURI = "ui://sneat/editor-2.html"
 const appMIME = "text/html;profile=mcp-app"
 
 //go:embed calendar.html

@@ -77,8 +77,8 @@
           showSneatEditor(root, ask, args, packet.params);
         } else root.textContent = "The item is unavailable. Check the response in chat.";
       }
-      if (packet.method === "ui/notifications/host-context-changed") {
-        document.documentElement.style.colorScheme = packet.params.theme || "";
+      if (packet.method === "ui/notifications/host-context-changed" && packet.params.theme) {
+        document.documentElement.style.colorScheme = packet.params.theme;
       }
       if (packet.method === "ui/notifications/tool-cancelled") root.textContent = "Request cancelled.";
       if (packet.method === "ui/resource-teardown") send({ id: packet.id, result: {} });

@@ -39,6 +39,7 @@ type Space = mcpserver.Space
 type Config struct {
 	// RegisterDebtus receives live per-Space permissions, titles and a key scoped
 	// to this connection. The maps are empty when registering for discovery.
+	// Register only tool names recognized by DebtusToolAccess.
 	RegisterDebtus func(*mcp.Server, string, map[string]string, []byte, map[string]string)
 	OriginSecret   []byte
 	Store          Store
@@ -160,7 +161,7 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 		if in.Name == "events_list" && space.Calendar == "write" {
 			transport.calendarSpace = space.ID
 		}
-		if strings.HasPrefix(in.Name, "debtus_") && space.Debtus != "" {
+		if DebtusToolAccess(in.Name) != "" && space.Debtus != "" {
 			debts[space.ID] = space.Debtus
 			title := strings.TrimSpace(space.Title)
 			if title == "" {

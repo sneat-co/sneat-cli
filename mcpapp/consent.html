@@ -171,9 +171,9 @@
       { key: "debtus", label: "Debtus", read: "Read only", write: "Read & record",
         detail: "Read shares balances, names and transfer history including notes. Recording loans and repayments requires your confirmation." },
       { key: "contacts", label: "Contacts", read: "Read names", write: "Read & edit names",
-        detail: "Shares contact names. Edits require your confirmation." },
+        detail: "Shares contact names. Edit access lets the connected assistant update first names, last names and nicknames." },
       { key: "calendar", label: "Happening editor", write: "View & edit happenings",
-        detail: "Shows happening details and lets you review changes in chat before saving." },
+        detail: "Shares this Space’s agenda and happening details, including descriptions, even without general access. Edit access lets the connected assistant update supported happenings." },
       { key: "budget", label: "Budget", read: "Read summaries",
         detail: "Shares monthly expected and confirmed amounts by activity." },
     ];
@@ -202,6 +202,8 @@
         guidance.setAttribute("role", "status");
         const help = node("div", rows);
         help.className = "permissions";
+        if (data.client === "ChatGPT" && data.write && (data.contacts || data.calendar))
+          node("p", help, "In ChatGPT, review edits in the card and choose Save changes when you’re ready.");
         for (const { label, detail } of enabled) {
           const note = node("p", help);
           node("strong", note, label + ". ");

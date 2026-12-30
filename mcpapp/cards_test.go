@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -164,7 +165,17 @@ func TestHostedContactCards(t *testing.T) {
 	wantCard(t, callCard(t, c, access, toolContactPreview, patch), "unavailable")
 	contacts.loadErr = nil
 
-	review := edited[editorReview](t, callCard(t, c, access, toolContactPreview, patch))
+	preview := callCard(t, c, access, toolContactPreview, patch)
+	review := edited[editorReview](t, preview)
+	if review.Proof == "" || preview.StructuredContent != nil {
+		t.Fatalf("preview proof missing from metadata or shared with the model: %+v", preview)
+	}
+	wantCard(t, preview, "Review the changes in the card")
+	for _, content := range preview.Content {
+		if strings.Contains(content.(*mcp.TextContent).Text, review.Proof) {
+			t.Fatal("proof leaked into model-visible text")
+		}
+	}
 	if review.Before.Fields[0].Value != "Alex" || review.After.Fields[0].Value != "Avery" ||
 		review.After.Fields[3].Value != "Alex Rowan" || !strings.Contains(review.After.Reason, "display name stays the same") ||
 		contacts.saves != 0 {
@@ -434,9 +445,21 @@ func TestProofExpiryAndRoutingClassification(t *testing.T) {
 	if err := json.Unmarshal([]byte(requestTo(t, c, "/mcp", access, listTools, 200)), &page); err != nil {
 		t.Fatal(err)
 	}
+	hidden := map[string]bool{}
 	for _, tool := range page.Result.Tools {
+		if ui, ok := tool.Meta["ui"].(map[string]any); ok && ui["visibility"] != nil {
+			if tool.Meta["openai/visibility"] != "private" || !reflect.DeepEqual(ui["visibility"], []any{"app"}) {
+				t.Fatalf("model can see app-only tool: %+v", tool)
+			}
+			hidden[tool.Name] = true
+		}
 		if tool.Name != "spaces_list" && !p.allows(tool.Name, "one") {
 			t.Errorf("unclassified advertised tool %s", tool.Name)
+		}
+	}
+	for _, name := range []string{toolContactPreview, toolContactSave, toolHappeningPreview, toolHappeningSave} {
+		if !hidden[name] {
+			t.Errorf("missing app-only visibility for %s", name)
 		}
 	}
 }

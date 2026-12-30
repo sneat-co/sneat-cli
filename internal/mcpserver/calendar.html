@@ -304,6 +304,8 @@
         focusDay,
         picked,
         busy = false,
+        editorActive = false,
+        agendaNeedsRefresh = false,
         created = false,
         message = "";
       function send(packet) {
@@ -416,7 +418,7 @@
           notice("Open this event using the Sneat link in chat."),
         );
       }
-      async function loadDay(day, more = false) {
+      async function loadDay(day, more = false, openOnFailure = false) {
         if (busy) return;
         const from = monday(day),
           input = more
@@ -449,6 +451,7 @@
               }
             : next;
           args = input;
+          if (!more) agendaNeedsRefresh = false;
           focusDay = day;
           picked = null;
           created = false;
@@ -459,7 +462,9 @@
         } finally {
           busy = false;
           render();
-          if (
+          if (openOnFailure && picked)
+            focusSneatElement(root.querySelector('[aria-label="Happening details"]'));
+          else if (
             restoreAfterLoad &&
             document.hasFocus() &&
             document.activeElement === document.body
@@ -610,29 +615,40 @@
           foot.append(btn("View week", () => loadDay(focusDay), "primary"));
         if (e.link?.startsWith("https://sneat.app/space/"))
           foot.append(btn("Open in Sneat ↗", () => openEvent(e.link)));
-        if (!created && page.happening_editor && e.event_id)
-          foot.append(btn("Happening details", async () => {
+        if (!created && page.happening_editor && e.event_id) {
+          const opener = btn("Happening details", async () => {
+            const target = args;
             const controls = [...foot.querySelectorAll("button")];
             controls.forEach((b) => (b.disabled = true));
             try {
               const result = await ask("tools/call", {
                 name: "happening_open",
-                arguments: { space_id: args.space_id, happening_id: e.event_id },
+                arguments: { space_id: target.space_id, happening_id: e.event_id },
               });
-              if (!result?._meta?.sneat_card || picked !== e) return;
-              showSneatEditor(root, ask, args, result, (saved) => {
-                if (saved) loadDay(focusDay);
+              if (picked !== e || !foot.isConnected || args !== target) return;
+              if (!result?._meta?.sneat_card) throw Error("Missing details");
+              editorActive = true;
+              showSneatEditor(root, ask, target, result, (refresh) => {
+                editorActive = false;
+                agendaNeedsRefresh ||= refresh;
+                if (agendaNeedsRefresh) loadDay(focusDay, false, true);
                 else {
                   render();
-                  root.querySelector('[aria-label="Happening details"]')?.focus({ preventScroll: true });
+                  focusSneatElement(root.querySelector('[aria-label="Happening details"]'));
                 }
               });
             } catch {
-              notice("Happening details unavailable. Try again.");
+              if (picked === e && foot.isConnected && args === target) {
+                notice("Happening details unavailable. Try again.");
+                focusSneatElement(root.querySelector('[aria-label="Happening details"]'));
+              }
             } finally {
               controls.forEach((b) => (b.disabled = false));
+              if (opener.isConnected) focusSneatElement(opener);
             }
-          }));
+          });
+          foot.append(opener);
+        }
         if (page.access === "read" && !page.happening_editor)
           foot.append(el("small", "", "Read only"));
         if (page.access !== "read" && page.access !== "none" && caps.message)
@@ -794,6 +810,7 @@
       }
       function receive(result) {
         page = result.structuredContent;
+        agendaNeedsRefresh = false;
         message = "";
         picked = null;
         created = false;
@@ -841,10 +858,11 @@
           return;
         }
         if (!origin) return;
-        if (m.method === "ui/notifications/tool-input")
+        if (!editorActive && m.method === "ui/notifications/tool-input")
           args = m.params.arguments;
-        if (m.method === "ui/notifications/tool-result") receive(m.params);
+        if (!editorActive && m.method === "ui/notifications/tool-result") receive(m.params);
         if (m.method === "ui/notifications/tool-cancelled") {
+          editorActive = false;
           page = null;
           picked = null;
           notice("Calendar request cancelled.");

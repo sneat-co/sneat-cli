@@ -127,7 +127,7 @@ func (s *server) addTools(m *mcp.Server) map[string]bool {
 		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+whichSpace,
 		s.listGet)
 	add(m, s.hosted, names, "list_items_add", "Add items to a list", adds,
-		"Adds items to a list. An item that is already on the list is not added again and keeps its quantity: if it was done, it is opened again, and if it was open, it is named in already_open. The other members of the Space see the items."+forChanges+whichSpace,
+		"Adds items to a list. An existing item is reopened if completed or named in already_open if already open. Reopening a priced item with a supplied quantity can change its quantity, and changing the unit clears its price. Omit quantity and unit to reopen using the stored amount. The other members of the Space see the items."+forChanges+whichSpace,
 		s.listItemsAdd)
 	add(m, s.hosted, names, "list_items_set_done", "Mark list items", changesIdempotent,
 		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,

@@ -34,6 +34,18 @@ connection can be revoked independently in **Connected assistants**.
   use a short-lived review proof and recheck the record revision in the existing
   service on Save changes.
 
+## Editor authorization
+
+A contact or calendar edit grant authorizes the connected OAuth client to
+update the approved fields in that Space. In ChatGPT, the preview and save
+tools are available only to the card. The review proof is delivered in
+component-only result metadata. The card sends it after the person chooses
+**Save changes**, by touch, mouse or keyboard. The server verifies the
+connection, Space, exact patch, expiry and current revision. It trusts the
+authorized host to enforce visibility and handle the person's input. The
+server does not attest physical user gestures. See the [ChatGPT tool metadata
+reference](https://developers.openai.com/plugins/reference#_meta-fields-on-tool-descriptor).
+
 ## Storage specification
 
 On 2026-12-29 the owner approved the following layout with “Approve this layout for hosted MCP”.

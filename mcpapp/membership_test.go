@@ -3,6 +3,7 @@ package mcpapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -131,6 +132,37 @@ func TestBatchedMembershipChecksKeyedLiveRecords(t *testing.T) {
 	if _, err := currentSpaces(ctx, "owner", []string{"live"}); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
+	observed.recordErr = nil
+	absent := dal.NewErrNotFoundByKey(dbo4spaceus.NewSpaceKey("missing"), nil)
+	denied := errors.New("permission denied")
+	for _, tc := range []struct {
+		name      string
+		batchErr  error
+		recordErr error
+		ok        bool
+	}{
+		{"joined keyed miss", errors.Join(absent), nil, true},
+		{"backend and miss", errors.Join(absent, failure), nil, false},
+		{"permission and miss", errors.Join(absent, denied), nil, false},
+		{"wrong key", errors.Join(dal.NewErrNotFoundByKey(dbo4spaceus.NewSpaceKey("live"), nil)), nil, false},
+		{"unkeyed batch miss", record.ErrRecordNotFound, nil, false},
+		{"backend in one record", nil, failure, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &batchReader{DB: db, joinedErr: tc.batchErr, recordErr: tc.recordErr}
+			got, err := currentSpaces(facade.WithSneatDB(t.Context(), reader), "owner", []string{"live", "missing"})
+			if tc.ok {
+				if err != nil || len(got) != 1 || got[0].ID != "live" {
+					t.Fatalf("lost authorized Space: %+v %v", got, err)
+				}
+			} else if err == nil || len(got) != 0 {
+				t.Fatalf("returned membership with an ambiguous batch: %+v %v", got, err)
+			}
+		})
+	}
+	if got, err := currentSpaces(ctx, "owner", []string{"../invalid"}); err != nil || len(got) != 0 {
+		t.Fatalf("invalid keys reached batch: %+v %v", got, err)
+	}
 	badContext := facade.WithSneatDBProvider(t.Context(), func(context.Context) (dal.DB, error) { return nil, failure })
 	if _, err := currentSpaces(badContext, "owner", []string{"live"}); !errors.Is(err, failure) {
 		t.Fatal(err)
@@ -147,8 +179,8 @@ func TestBatchedMembershipChecksKeyedLiveRecords(t *testing.T) {
 
 type batchReader struct {
 	dal.DB
-	ids                 []string
-	batchErr, recordErr error
+	ids                            []string
+	batchErr, recordErr, joinedErr error
 }
 
 func (b *batchReader) GetMulti(ctx context.Context, rows []record.Record) error {
@@ -161,6 +193,9 @@ func (b *batchReader) GetMulti(ctx context.Context, rows []record.Record) error 
 	err := b.DB.GetMulti(ctx, rows)
 	if b.recordErr != nil {
 		rows[0].SetError(b.recordErr)
+	}
+	if b.joinedErr != nil {
+		return fmt.Errorf("db.getMulti(): %w", b.joinedErr)
 	}
 	return err
 }

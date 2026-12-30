@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/facade4spaceus"
@@ -100,13 +101,25 @@ func accepted(choices map[string]string, read, write bool) map[string]string {
 	return levels
 }
 
-// registered hosted tools must specify their authorization domain here.
-func (p grantedAccess) allows(name, id string) bool {
+// DebtusToolAccess is the hosted routing contract for RegisterDebtus. It returns
+// read or write for an authorized tool name and an empty string otherwise.
+func DebtusToolAccess(name string) string {
 	switch name {
 	case "debtus_balance", "debtus_history", "debtus_contacts":
-		return p.debtus[id] != ""
+		return "read"
 	case "debtus_draft", "debtus_review", "debtus_confirm":
-		return p.debtus[id] == "write"
+		return "write"
+	default:
+		return ""
+	}
+}
+
+// Registered hosted tools must specify their authorization domain here.
+func (p grantedAccess) allows(name, id string) bool {
+	if level := DebtusToolAccess(name); level != "" {
+		return allowsAccess(p.debtus[id], level == "read", true)
+	}
+	switch name {
 	case toolContactsSearch, toolContactOpen:
 		return p.contacts[id] != ""
 	case toolContactPreview, toolContactSave:
@@ -213,19 +226,51 @@ func currentSpaces(ctx context.Context, owner string, ids []string) ([]Space, er
 			records = append(records, entry.Record)
 		}
 	}
-	if err = db.GetMulti(ctx, records); err != nil {
-		return nil, err
+	if len(records) == 0 {
+		return nil, nil
 	}
+	batchErr := db.GetMulti(ctx, records)
+	missing := make(map[string]bool)
 	spaces := make([]Space, 0, len(entries))
 	for _, entry := range entries {
-		if err = entry.Record.Error(); err != nil && !record.IsNotFound(err) {
+		if err = entry.Record.Error(); err != nil {
 			return nil, err
 		}
-		if entry.Record.Exists() && entry.Data.Status == dbmodels.StatusActive && slices.Contains(entry.Data.UserIDs, owner) {
+		if !entry.Record.Exists() {
+			missing[entry.Key.String()] = true
+			continue
+		}
+		if entry.Data.Status == dbmodels.StatusActive && slices.Contains(entry.Data.UserIDs, owner) {
 			spaces = append(spaces, spaceView(entry))
 		}
 	}
+	if batchErr != nil && !onlyMissingRecords(batchErr, missing) {
+		return nil, batchErr
+	}
 	return spaces, nil
+}
+
+// Some drivers join keyed record errors into their batch result. An errors.Is
+// check on the whole join can hide a second error. Check every branch and
+// require batch misses to identify a row that was marked missing.
+func onlyMissingRecords(err error, missing map[string]bool) bool {
+	switch e := err.(type) {
+	case dal.ErrNotFoundByKey:
+		key := e.Key()
+		return (missing == nil || key != nil && missing[key.String()]) && onlyMissingRecords(e.Cause(), nil)
+	case interface{ Unwrap() []error }:
+		parts := e.Unwrap()
+		for _, part := range parts {
+			if !onlyMissingRecords(part, missing) {
+				return false
+			}
+		}
+		return len(parts) != 0
+	case interface{ Unwrap() error }:
+		return onlyMissingRecords(e.Unwrap(), missing)
+	default:
+		return missing == nil && err == record.ErrRecordNotFound
+	}
 }
 
 func currentSpace(ctx context.Context, owner, id string) (Space, error) {

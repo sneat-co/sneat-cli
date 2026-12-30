@@ -1,3 +1,8 @@
+function focusSneatElement(node) {
+  node?.focus({ preventScroll: true });
+  node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 function showSneatEditor(container, ask, initial, result, backToCalendar) {
   function element(tag, text = "") {
     const node = document.createElement(tag);
@@ -24,7 +29,7 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
   let card = result._meta.sneat_card;
   let listed = card.kind === "contacts" ? result.structuredContent : null;
   let search = initial.query || "";
-  let draft, review, awaitingReload = false, saved = false, initialRender = true;
+  let draft, review, awaitingReload = false, refreshParent = false, initialRender = true;
   const report = element("p");
   report.role = "status";
   report.setAttribute("aria-atomic", "true");
@@ -38,7 +43,7 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
     root.replaceChildren(heading, context);
     if (notice) root.append(element("p", notice));
     root.append(report);
-    if (!initialRender || backToCalendar) heading.focus({ preventScroll: true });
+    if (!initialRender || backToCalendar) focusSneatElement(heading);
     initialRender = false;
   }
   async function invoke(name, values, pending, unavailable) {
@@ -59,26 +64,30 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
       controls.forEach((control) => { control.disabled = false; });
     }
   }
-  function searchPage() {
-    const autofocus = !initialRender;
+  function searchPage(focusContact, error = "") {
+    const moveFocus = !initialRender;
     header("Contacts");
+    report.textContent = error;
     const form = element("div");
     form.className = "sneat-search";
     form.role = "search";
     const field = element("input");
     field.type = "search";
+    field.enterKeyHint = "search";
     field.value = search;
     field.maxLength = 100;
     field.setAttribute("aria-label", "Search names");
     field.placeholder = "Search names";
     async function runSearch() {
-      search = field.value;
-      const response = await invoke("contacts_search", { query: search }, "Searching contacts…", "Search unavailable. Try again.");
+      const query = field.value;
+      const response = await invoke("contacts_search", { query }, "Searching contacts…", "Search unavailable. Try again.");
       if (response) {
+        search = query;
         listed = response.structuredContent;
+        refreshParent = false;
         searchPage();
       } else {
-        field.focus({ preventScroll: true });
+        focusSneatElement(report);
       }
     }
     const submit = button("Search", runSearch);
@@ -91,25 +100,31 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
     form.append(field, submit);
     root.append(form);
     const contacts = listed?.contacts || [];
-    if (!contacts.length) root.append(element("p", "No matching contacts."));
+    const results = element("h2", contacts.length === 0 ? "No matching contacts" :
+      contacts.length === 1 ? "1 contact found" : contacts.length + " contacts found");
+    results.tabIndex = -1;
+    if (!error) root.append(results);
+    let selected;
     for (const contact of contacts) {
-      const open = button(contact.title || "Contact", () => openCard(contact.id));
+      const open = button(contact.title || "Contact", () => openCard(contact.id, open));
       open.className = "sneat-contact";
       root.append(open);
+      if (contact.id === focusContact) selected = open;
     }
     if (listed?.truncated) root.append(element("p", "More matches are available. Narrow your search."));
-    if (autofocus) field.focus({ preventScroll: true });
+    if (moveFocus) focusSneatElement(error ? report : selected || results);
   }
   function entity() {
     return card.kind === "happening" ? { happening_id: card.target } : { contact_id: card.target };
   }
-  async function openCard(id) {
+  async function openCard(id, opener = document.activeElement) {
     const happening = card.kind === "happening";
     const target = id ? { contact_id: id } : entity();
-    const focus = document.activeElement;
     const response = await invoke(happening ? "happening_open" : "contact_open", target, "Opening details…", "This item is unavailable. Try again.");
-    if (!response) focus?.focus({ preventScroll: true });
-    if (!response) return;
+    if (!response) {
+      focusSneatElement(opener);
+      return;
+    }
     card = response._meta.sneat_card;
     awaitingReload = false;
     draft = review = null;
@@ -124,16 +139,24 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
     }
     root.append(values);
     const actions = grouping();
-    if (listed) actions.append(button("Back to contacts", () => {
-      report.textContent = "";
-      searchPage();
+    if (listed) actions.append(button("Back to contacts", async () => {
+      if (refreshParent) {
+        const response = await invoke("contacts_search", { query: search }, "Refreshing contacts…", "Could not refresh contacts. Search again.");
+        listed = response?.structuredContent || { contacts: [] };
+        if (!response) {
+          searchPage(undefined, report.textContent);
+          return;
+        }
+        refreshParent = false;
+      }
+      searchPage(card.target);
     }));
-    if (backToCalendar) actions.append(button("Back to calendar", () => backToCalendar(saved)));
+    if (backToCalendar) actions.append(button("Back to calendar", () => backToCalendar(refreshParent)));
     if (awaitingReload) actions.append(button("Reload", () => openCard(), true));
     else if (card.can_edit) actions.append(button("Edit", () => edit(), true));
     if (actions.children.length) root.append(actions);
-    if (focus === "edit" || focus === "reload") actions.lastElementChild?.focus({ preventScroll: true });
-    if (focus === "status") report.focus({ preventScroll: true });
+    if (focus === "edit" || focus === "reload") focusSneatElement(actions.lastElementChild);
+    if (focus === "status") focusSneatElement(report);
   }
   function cancel() {
     draft = review = null;
@@ -145,13 +168,19 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
     const form = element("div");
     const fields = element("fieldset");
     const controls = new Map();
+    const baselines = new Map();
     const scheduleKeys = ["start_date", "start_time", "end_date", "end_time"];
     for (const field of card.fields.filter((value) => value.input)) {
       const label = element("label", field.label);
       const input = element(field.input === "textarea" ? "textarea" : "input");
       if (field.input !== "textarea") input.type = field.input;
-      input.value = draft?.schedule?.[field.key] ?? draft?.[field.key] ?? field.value;
-      if (card.kind === "contact") input.maxLength = 100;
+      input.value = field.value;
+      baselines.set(field.key, input.value);
+      input.value = draft?.schedule?.[field.key] ?? draft?.[field.key] ?? input.value;
+      if (card.kind === "contact") {
+        input.maxLength = 100;
+        input.autocomplete = "off";
+      }
       controls.set(field.key, input);
       label.append(input);
       fields.append(label);
@@ -188,14 +217,14 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
         const input = controls.get(field.key);
         if (scheduleKeys.includes(field.key)) {
           schedule[field.key] = input.value;
-          scheduleChanged ||= input.value !== field.value;
-        } else if (input.value !== field.value) patch[field.key] = input.value;
+          scheduleChanged ||= input.value !== baselines.get(field.key);
+        } else if (input.value !== baselines.get(field.key)) patch[field.key] = input.value;
       }
       if (scheduleChanged) patch.schedule = schedule;
       const changed = card.fields.some((field) => field.key in patch) || scheduleChanged;
       if (!changed) {
         report.textContent = "Change a field to review it.";
-        controls.values().next().value?.focus({ preventScroll: true });
+        focusSneatElement(controls.values().next().value);
         return;
       }
       draft = patch;
@@ -220,12 +249,13 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
     form.append(grouping(button("Cancel", cancel), button("Review changes", runReview, true)));
     function focusField() {
       const field = [...controls].find(([key]) => key in (draft || {}) || key in (draft?.schedule || {}));
-      (field?.[1] || controls.values().next().value)?.focus({ preventScroll: true });
+      focusSneatElement(field?.[1] || controls.values().next().value);
     }
     root.append(form);
     focusField();
   }
   function reloadNotice(message) {
+    refreshParent = true;
     report.textContent = message;
     awaitingReload = true;
     draft = review = null;
@@ -262,6 +292,7 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
     }));
     if (differences) {
       actions.append(button("Save changes", async () => {
+        refreshParent = true;
         const response = await invoke(card.kind + "_edit_save", { ...draft, proof: review.proof }, "Saving changes…", "Could not verify the save.");
         if (!response) {
           reloadNotice("Could not verify the save. Reload to check the current values.");
@@ -274,7 +305,6 @@ function showSneatEditor(container, ask, initial, result, backToCalendar) {
         }
         card = updated;
         draft = review = null;
-        saved = true;
         report.textContent = card.kind === "contact" ? "Contact saved." : "Happening saved.";
         details("status");
       }, true));
