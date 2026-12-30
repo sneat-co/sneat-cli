@@ -173,7 +173,11 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	client := sneatapi.New("https://sneat.invalid/v0/", nil, &http.Client{Transport: transport})
-	server := mcpserver.New(mcpserver.Options{API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected, SignInHelp: "Reconnect Sneat from the assistant's settings."})
+	server := mcpserver.New(mcpserver.Options{
+		API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected,
+		DefaultSpaceID: grant.DefaultSpaceID, HostedContactsAvailable: c.contactsReady(),
+		SignInHelp: "Reconnect Sneat App from the assistant's settings.",
+	})
 	if len(permissions.debtus) != 0 {
 		// The product gets a write-capable map only for this call's live Space.
 		// Keep discovery available with empty maps and no membership reads.

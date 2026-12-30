@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sneat-co/sneat-cli/internal/mcpserver"
+	"github.com/sneat-co/sneat-cli/internal/spacetype"
 )
 
 //go:embed consent.html
@@ -38,28 +39,30 @@ func signInScript(w http.ResponseWriter) {
 
 // Connection is the safe projection returned to its owner.
 type Connection struct {
-	Contacts map[string]string `json:"contacts,omitempty"`
-	Calendar map[string]string `json:"calendar,omitempty"`
-	Budget   map[string]string `json:"budget,omitempty"`
-	Debtus   map[string]string `json:"debtus,omitempty"`
-	ID       string            `json:"id"`
-	Client   string            `json:"client"`
-	Expires  time.Time         `json:"expires"`
-	Created  time.Time         `json:"created"`
-	Spaces   map[string]string `json:"spaces"`
-	Pending  bool              `json:"pending"`
-	Revoked  bool              `json:"revoked"`
+	Contacts       map[string]string `json:"contacts,omitempty"`
+	Calendar       map[string]string `json:"calendar,omitempty"`
+	Budget         map[string]string `json:"budget,omitempty"`
+	Debtus         map[string]string `json:"debtus,omitempty"`
+	DefaultSpaceID string            `json:"default_space_id,omitempty"`
+	ID             string            `json:"id"`
+	Client         string            `json:"client"`
+	Expires        time.Time         `json:"expires"`
+	Created        time.Time         `json:"created"`
+	Spaces         map[string]string `json:"spaces"`
+	Pending        bool              `json:"pending"`
+	Revoked        bool              `json:"revoked"`
 }
 
 type request struct {
-	Contacts map[string]string
-	Calendar map[string]string
-	Budget   map[string]string
-	Debtus   map[string]string
-	Query    string
-	ID       string
-	Cursor   string
-	Spaces   map[string]string
+	Contacts       map[string]string
+	Calendar       map[string]string
+	Budget         map[string]string
+	Debtus         map[string]string
+	Query          string
+	ID             string
+	Cursor         string
+	Spaces         map[string]string
+	DefaultSpaceID string `json:"default_space_id,omitempty"`
 }
 
 func (c Config) manage(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +131,12 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/mcp/grants" {
 		deny := url.Values{"error": {"access_denied"}, "state": {v.Get("state")}, "iss": {Issuer}}
 		spaces, _ = mcpserver.PrioritizeSpaces(spaces)
-		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline, "debtus": c.RegisterDebtus != nil, "contacts": c.contactsReady(), "calendar": write && c.calendarReady(), "budget": c.budgetReady()})
+		reply(w, 200, map[string]any{
+			"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label,
+			"spaces": spaces, "suggested_general_access": suggestedGeneralAccess(spaces, write),
+			"write": write, "offline": offline, "debtus": c.RegisterDebtus != nil,
+			"contacts": c.contactsReady(), "calendar": write && c.calendarReady(), "budget": c.budgetReady(),
+		})
 		return
 	}
 	if code := c.validateConsent(spaces, in, write); code != "" {
@@ -142,7 +150,12 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	id := rand.Text()
 	code, hash := issue("c", id)
-	g := Grant{Contacts: in.Contacts, Calendar: in.Calendar, Budget: in.Budget, Debtus: in.Debtus, Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"), Scope: v.Get("scope"), Resource: Resource, Spaces: in.Spaces, Created: now, Expires: now.Add(30 * 24 * time.Hour), CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge")}
+	g := Grant{
+		Contacts: in.Contacts, Calendar: in.Calendar, Budget: in.Budget, Debtus: in.Debtus, Spaces: in.Spaces,
+		DefaultSpaceID: in.DefaultSpaceID, Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"),
+		Scope: v.Get("scope"), Resource: Resource, Created: now, Expires: now.Add(30 * 24 * time.Hour),
+		CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge"),
+	}
 	if !offline {
 		g.Expires = now.Add(15 * time.Minute)
 	}
@@ -155,6 +168,29 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 }
 
 const maxGrantedSpaces = 100
+
+// Suggestions are shown on new consent only. The approval request must carry
+// the actual selections, which are validated against current membership again.
+func suggestedGeneralAccess(spaces []Space, write bool) map[string]string {
+	byType := make(map[string][]string, 2)
+	for _, s := range spaces {
+		switch kind := spacetype.Canonical(s.Type); kind {
+		case spacetype.Family, spacetype.Personal:
+			byType[kind] = append(byType[kind], s.ID)
+		}
+	}
+	level := "read"
+	if write {
+		level = "write"
+	}
+	suggested := make(map[string]string, 2)
+	for _, ids := range byType {
+		if len(ids) == 1 {
+			suggested[ids[0]] = level
+		}
+	}
+	return suggested
+}
 
 func (c Config) validateConsent(spaces []Space, in request, write bool) string {
 	members := make(map[string]bool, len(spaces))
@@ -185,6 +221,9 @@ func (c Config) validateConsent(spaces []Space, in request, write bool) string {
 	}
 	if len(selected) == 0 || len(selected) > maxGrantedSpaces {
 		return "select_one_to_100_spaces"
+	}
+	if in.DefaultSpaceID != "" && !allowsAccess(in.Spaces[in.DefaultSpaceID], true, write) {
+		return "invalid_default_space"
 	}
 	return ""
 }

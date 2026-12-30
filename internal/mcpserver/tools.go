@@ -18,7 +18,7 @@ const maxItems = 100
 // assistant that gave up waiting has no result to read this from.
 const forChanges = " One call takes at most 7 KB of text. If a call ends without any answer, the change may have been made: read the data first, and repeat the call only if the change is not there."
 
-const whichSpace = " Honor explicit Personal or other Space requests. Otherwise use the Family default_space_id from spaces_list. If missing or ambiguous, ask. Never switch Spaces to bypass permissions."
+const whichSpace = " Honor explicit Family, Personal or other Space requests. Match Family and Personal by type. Otherwise use default_space_id from spaces_list. If missing or ambiguous, ask. Never switch Spaces to bypass permissions."
 
 type spaceInput struct {
 	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
@@ -64,8 +64,9 @@ type assetSaveInput struct {
 }
 
 type spacesListOutput struct {
-	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only Family Space with general access. For separate tools check their advertised permission. Never switch Spaces when access is missing."`
-	Spaces         []Space `json:"spaces"`
+	DefaultSpaceID          string  `json:"default_space_id,omitempty" jsonschema:"The default for requests without an explicit Space. Check the required permission in that Space."`
+	DefaultSpaceUnavailable bool    `json:"default_space_unavailable,omitempty" jsonschema:"The saved default is no longer available. Ask which Space to use."`
+	Spaces                  []Space `json:"spaces"`
 }
 
 type listsListOutput struct {
@@ -115,10 +116,10 @@ var (
 )
 
 // addTools adds every tool to m and returns their names.
-func (s *server) addTools(m *mcp.Server) map[string]bool {
+func (s *server) addTools(m *mcp.Server, spaceListGuidance string) map[string]bool {
 	names := make(map[string]bool)
 	add(m, s.hosted, names, "spaces_list", "List Spaces", readOnly,
-		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here."+whichSpace,
+		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here."+whichSpace+spaceListGuidance,
 		s.spacesList)
 	add(m, s.hosted, names, "lists_list", "List lists", readOnly,
 		"Lists the lists of a Space, such as groceries, tasks, books and films."+whichSpace,
@@ -256,7 +257,15 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
 	}
 	if s.hosted {
-		_, out.DefaultSpaceID = PrioritizeSpaces(general)
+		switch {
+		case s.defaultSpaceID == "":
+			_, out.DefaultSpaceID = PrioritizeSpaces(general)
+		case slices.ContainsFunc(general, func(space Space) bool { return space.ID == s.defaultSpaceID }):
+			out.DefaultSpaceID = s.defaultSpaceID
+		default:
+			out.DefaultSpaceID = ""
+			out.DefaultSpaceUnavailable = true
+		}
 	}
 	return
 }

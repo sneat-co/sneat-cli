@@ -327,7 +327,9 @@ async function testConsent(browser, width) {
     "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; img-src 'self' data:";
   const spaces = [
     { space_id: "family", type: "family", title: "Home" },
-    { space_id: "personal", type: "personal", title: "Self" },
+    { space_id: "personal", type: "private", title: "Self" },
+    { space_id: "club", type: "group", title: "Family" },
+    ...Array.from({ length: 40 }, (_, i) => ({ space_id: "group" + i, type: "group", title: "Group " + i })),
   ];
   let posted, grants = 0, failLoad = false;
   const errors = [];
@@ -387,17 +389,28 @@ async function testConsent(browser, width) {
         failLoad = false;
         return route.fulfill({ status: 503 });
       }
-      if (req.postDataJSON().query) {
-        assert.equal(req.postDataJSON().query, "state=synthetic");
-        return json({ client: "ChatGPT", spaces, write: true, debtus: true, contacts: true, calendar: true, budget: true });
-      }
-      return json({ spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
+      const { query } = req.postDataJSON();
+      assert.match(query, /^(state=synthetic(&scope=read)?)?$/);
+      if (query.includes("scope=read")) return json({
+        client: "ChatGPT", contacts: true, cancel: "https://sneat.fixture/cancelled",
+        spaces: [
+          spaces[0], { space_id: "family2", type: "family", title: "Other home" },
+          spaces[1], { space_id: "personal2", type: "personal", title: "Other self" },
+        ],
+        suggested_general_access: {},
+      });
+      return json(query ? {
+          client: "ChatGPT", spaces, suggested_general_access: { family: "write", personal: "write" },
+          write: true, debtus: true, contacts: true, calendar: true, budget: true,
+        }
+        : { spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
     }
     if (url.pathname === "/mcp/consent") {
       posted = req.postDataJSON();
       return json({ redirect: "https://sneat.fixture/approved" });
     }
     if (url.pathname === "/approved") return text("Fixture approved", "text/html");
+    if (url.pathname === "/cancelled") return text("Fixture cancelled", "text/html");
     return route.abort();
   });
   await page.goto("https://sneat.fixture/mcp/authorize?state=synthetic");
@@ -408,22 +421,50 @@ async function testConsent(browser, width) {
   await noOverflow(page.locator("html"));
   assert.equal(grants, 0);
   await button("Sign in with Google").click(timeout);
-  const family = page.getByRole("group", { name: "Family · Home" });
-  await wait(family);
   assert.equal(page.url(), "https://sneat.fixture/mcp/authorize");
+  const defaultSpace = page.getByRole("combobox", { name: "Default Space" });
+  const group = (name, space = "Family · Home") => page.getByRole("group", { name: name + " for " + space, exact: true });
+  const radio = (name, access, space) => group(name, space).getByRole("radio", { name: access, exact: true });
+  const approve = page.getByRole("button", { name: "Allow access" });
+  await wait(defaultSpace);
+  assert.equal(await page.getByRole("combobox").count(), 1);
+  assert.deepEqual(await defaultSpace.locator("option").evaluateAll((options) => options.map((o) => o.value)), ["", "family", "personal"]);
+  assert.equal(await defaultSpace.inputValue(), "family");
+  for (const space of ["Family · Home", "Personal · Self"]) {
+    assert.equal(await radio("General access", "Read & write", space).isChecked(), true);
+    assert.equal(await radio("Contacts", "No access", space).isChecked(), true);
+  }
+  assert.equal(await page.getByText("Other Spaces (41)").evaluate((summary) => summary.parentElement.open), false);
+  await page.getByText("What access includes", { exact: true }).click(timeout);
   await wait(page.getByText(/agenda and happening details, including descriptions, even without general access/));
-  assert.deepEqual(await page.getByRole("combobox").evaluateAll((controls) => controls.map((c) => c.value)), Array(10).fill(""));
-  await family.getByLabel("Debtus").selectOption("write");
-  await family.getByLabel("Contacts").selectOption("write");
-  await family.getByLabel("Happening editor").selectOption("write");
-  await family.getByLabel("Budget").selectOption("read");
+  await radio("Contacts", "No access").press("ArrowRight");
+  assert.equal(await radio("Contacts", "Read names").isChecked(), true);
+  await active(radio("Contacts", "Read names"));
+  await radio("Contacts", "Read names").press("ArrowRight");
+  await page.getByLabel("More permissions for Family · Home", { exact: true }).click(timeout);
+  for (const [name, access] of [["Debtus", "Read & record"], ["Happening editor", "View & edit happenings"], ["Budget", "Read summaries"]]) {
+    assert.equal(await radio(name, "No access").isChecked(), true);
+    await radio(name, access).check(timeout);
+  }
+  await defaultSpace.selectOption("personal");
+  await radio("General access", "No access", "Personal · Self").check(timeout);
+  await wait(page.getByText("Your previous choice lost general access. Choose a new default."));
+  assert.equal(await approve.isDisabled(), true);
+  await radio("General access", "Read & write", "Personal · Self").check(timeout);
+  await defaultSpace.selectOption("personal");
+  assert.equal(await approve.isEnabled(), true);
+  await page.getByText("Review access for 2 Spaces", { exact: true }).click(timeout);
+  await wait(page.getByText("General access · Read & write, Debtus · Read & record, Contacts · Read & edit, Happening editor · View & edit happenings, Budget · Read summaries", { exact: false }));
+  assert.equal(posted, undefined);
   await noOverflow(page.locator("html"));
-  await page.getByRole("button", { name: "Allow access (1)" }).click(timeout);
+  await approve.click(timeout);
   await wait(page.getByText("Fixture approved"));
   assert.deepEqual(posted.contacts, { family: "write" });
   assert.deepEqual(posted.calendar, { family: "write" });
   assert.deepEqual(posted.budget, { family: "read" });
-  assert.deepEqual(posted.spaces, {});
+  assert.deepEqual(posted.debtus, { family: "write" });
+  assert.deepEqual(posted.spaces, { family: "write", personal: "write" });
+  assert.equal(posted.default_space_id, "personal");
   await page.goto("https://sneat.fixture/mcp/connections");
   await button("Sign in with GitHub").click(timeout);
   await wait(page.getByText("github.com@example.invalid"));
@@ -449,14 +490,34 @@ async function testConsent(browser, width) {
   await button("Sign in").click(timeout);
   await button("Retry loading access settings").click(timeout);
   await wait(page.getByText("person@example.invalid"));
-  for (const label of ["Debtus · Read & record", "Contacts · Read & edit names",
+  for (const label of ["Default Space · Personal · Self", "Debtus · Read & record", "Contacts · Read & edit",
     "Happening editor · View & edit happenings", "Budget · Read summaries"]) {
     await wait(page.getByText(new RegExp(label)));
   }
   await noOverflow(page.locator("html"));
+  const saved = posted;
+  await page.goto("https://sneat.fixture/mcp/authorize?state=synthetic&scope=read");
+  await button("Sign in with Google").click(timeout);
+  await wait(radio("General access", "No access"));
+  assert.equal(await page.getByRole("radio", { name: "Read & write", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("radio", { name: "Read & edit", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("radio", { name: "No access", checked: true }).count(), 8);
+  assert.equal(await defaultSpace.isDisabled(), true);
+  assert.equal(await approve.isDisabled(), true);
+  await radio("General access", "Read only").check(timeout);
+  assert.equal(await defaultSpace.inputValue(), "family");
+  await radio("General access", "Read only", "Family · Other home").check(timeout);
+  assert.equal(await defaultSpace.inputValue(), "");
+  await wait(page.getByText(/the assistant will ask which Space to use/));
+  await defaultSpace.selectOption("family2");
+  assert.equal(await defaultSpace.inputValue(), "family2");
+  await noOverflow(page.locator("html"));
+  await button("Cancel").click(timeout);
+  await wait(page.getByText("Fixture cancelled"));
+  assert.equal(posted, saved);
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(`Consent ${width}px: expected all choices off, one Space counted, matching manager labels and no overflow; observed all.`);
+  console.log(`Consent ${width}px: typed recommendations, a single default picker, keyboard permission changes, reviewed grant, and matching manager labels with no overflow.`);
 }
 
 (async () => {
