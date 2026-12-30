@@ -283,6 +283,7 @@
           font-size: 18px;
         }
       }
+      /* editorStyles */
     </style>
   </head>
   <body>
@@ -291,6 +292,7 @@
     </main>
     <script>
       "use strict";
+      /* editorScript */
       // Only speak the MCP Apps protocol to our embedding host. No cookies or network.
       const root = document.getElementById("root"),
         waiting = new Map();
@@ -608,8 +610,33 @@
           foot.append(btn("View week", () => loadDay(focusDay), "primary"));
         if (e.link?.startsWith("https://sneat.app/space/"))
           foot.append(btn("Open in Sneat ↗", () => openEvent(e.link)));
-        if (page.access === "read") foot.append(el("small", "", "Read only"));
-        else if (caps.message) foot.append(btn("Plan another event", compose));
+        if (!created && page.happening_editor && e.event_id)
+          foot.append(btn("Happening details", async () => {
+            const controls = [...foot.querySelectorAll("button")];
+            controls.forEach((b) => (b.disabled = true));
+            try {
+              const result = await ask("tools/call", {
+                name: "happening_open",
+                arguments: { space_id: args.space_id, happening_id: e.event_id },
+              });
+              if (!result?._meta?.sneat_card || picked !== e) return;
+              showSneatEditor(root, ask, args, result, (saved) => {
+                if (saved) loadDay(focusDay);
+                else {
+                  render();
+                  root.querySelector('[aria-label="Happening details"]')?.focus({ preventScroll: true });
+                }
+              });
+            } catch {
+              notice("Happening details unavailable. Try again.");
+            } finally {
+              controls.forEach((b) => (b.disabled = false));
+            }
+          }));
+        if (page.access === "read" && !page.happening_editor)
+          foot.append(el("small", "", "Read only"));
+        if (page.access !== "read" && page.access !== "none" && caps.message)
+          foot.append(btn("Plan another event", compose));
         root.append(foot);
       }
       function agenda() {
@@ -732,8 +759,9 @@
         const foot = el("footer");
         if (page.next_cursor)
           foot.append(btn("Load more events", () => loadDay(focusDay, true)));
-        if (page.access === "read") foot.append(el("small", "", "Read only"));
-        else if (caps.message)
+        if (page.access === "read" && !page.happening_editor)
+          foot.append(el("small", "", "Read only"));
+        if (page.access !== "read" && page.access !== "none" && caps.message)
           foot.append(btn("+ Plan event", compose, "primary"));
         foot.append(
           el(

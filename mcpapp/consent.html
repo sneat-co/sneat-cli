@@ -53,6 +53,14 @@
       color: Canvas;
       border-color: transparent;
     }
+    fieldset { border: 0; min-width: 0; padding: 0; margin: 20px 0; }
+    legend { font-weight: 650; overflow-wrap: anywhere; }
+    fieldset label { flex-wrap: wrap; }
+    select { max-width: 100%; }
+    .permissions { color: GrayText; margin: 8px 0 16px; }
+    @media (max-width: 420px) {
+      fieldset label { align-items: stretch; flex-direction: column; gap: 6px; }
+    }
     label,
     article {
       border-top: 1px solid var(--line);
@@ -157,6 +165,18 @@
         : s.type || "Space";
       return s.title ? kind + " · " + s.title : kind + " · " + s.space_id.slice(-6);
     }
+    const capabilities = [
+      { key: "spaces", label: "Lists, calendar & assets", read: "Read only", write: "Read & write",
+        detail: "Read includes notes. Changes are visible to other members." },
+      { key: "debtus", label: "Debtus", read: "Read only", write: "Read & record",
+        detail: "Read shares balances, names and transfer history including notes. Recording loans and repayments requires your confirmation." },
+      { key: "contacts", label: "Contacts", read: "Read names", write: "Read & edit names",
+        detail: "Shares contact names. Edits require your confirmation." },
+      { key: "calendar", label: "Happening editor", write: "View & edit happenings",
+        detail: "Shows happening details and lets you review changes in chat before saving." },
+      { key: "budget", label: "Budget", read: "Read summaries",
+        detail: "Shares monthly expected and confirmed amounts by activity." },
+    ];
     async function load(cursor = "") {
       const data = await post("grants", { query, cursor });
       const counts = new Map();
@@ -174,36 +194,53 @@
         el("intro").textContent =
           "Choose up to 100 Spaces for up to " +
           (data.offline ? "30 days" : "15 minutes") +
-          ". Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
-        const selected = new Map();
+          ". Only continue if you started this connection.";
+        const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key]);
+        const choices = new Map(enabled.map(({ key }) => [key, new Map()]));
+        const selected = new Set();
         const guidance = node("p", rows);
         guidance.setAttribute("role", "status");
+        const help = node("div", rows);
+        help.className = "permissions";
+        for (const { label, detail } of enabled) {
+          const note = node("p", help);
+          node("strong", note, label + ". ");
+          note.append(detail);
+        }
         const updateDefault = () => {
+          const general = choices.get("spaces");
           const families = data.spaces.filter(
-            (s) => s.type === "family" && selected.has(s.space_id),
+            (s) => s.type === "family" && general.has(s.space_id),
           );
           guidance.textContent = families.length === 1
-            ? name(families[0]) + " is the default for chat." +
-              (selected.size > 1 ? " Name another connected Space to use it instead." : "")
+            ? name(families[0]) + " is the default for lists, calendar and assets. Separate permissions still apply."
             : families.length > 1
-              ? "Several Family Spaces selected. Your assistant will ask which one to use."
-              : "Connect one Family Space to use it by default. You can also choose Personal or another Space.";
+              ? "Several Family Spaces have general access. Your assistant will ask which one to use."
+              : "Choose general access for one Family Space to make it the default for lists, calendar and assets.";
         };
         updateDefault();
         for (const s of data.spaces) {
-          const row = node("label", rows);
-          node("span", row, name(s));
-          const control = node("select", row);
-          control.add(new Option("No access", ""));
-          control.add(new Option("Read only", "read"));
-          if (data.write) control.add(new Option("Read & write", "write"));
-          control.onchange = () => {
-            if (control.value) selected.set(s.space_id, control.value);
-            else selected.delete(s.space_id);
-            updateDefault();
-            approve.disabled = !selected.size || selected.size > 100;
-            approve.textContent = "Allow access (" + selected.size + ")";
-          };
+          const id = s.space_id;
+          const group = node("fieldset", rows);
+          node("legend", group, name(s));
+          for (const { key, label, read, write } of enabled) {
+            const row = node("label", group);
+            node("span", row, label);
+            const control = node("select", row);
+            control.add(new Option("No access", ""));
+            if (read) control.add(new Option(read, "read"));
+            if (write && data.write) control.add(new Option(write, "write"));
+            control.onchange = () => {
+              const levels = choices.get(key);
+              if (control.value) levels.set(id, control.value);
+              else levels.delete(id);
+              if ([...choices.values()].some((levels) => levels.has(id))) selected.add(id);
+              else selected.delete(id);
+              updateDefault();
+              approve.disabled = !selected.size || selected.size > 100;
+              approve.textContent = "Allow access (" + selected.size + ")";
+            };
+          }
         }
         if (!data.spaces.length)
           node("p", rows, "This account has no active Spaces.");
@@ -212,7 +249,7 @@
           try {
             const out = await post("consent", {
               query,
-              spaces: Object.fromEntries(selected),
+              ...Object.fromEntries([...choices].map(([key, levels]) => [key, Object.fromEntries(levels)])),
             });
             location.replace(out.redirect);
           } finally {
@@ -256,12 +293,12 @@
           node(
             "small",
             desc,
-            Object.entries(c.spaces)
-              .map(
-                ([id, level]) =>
-                  (names.get(id) || "Unavailable Space") + " · " + level,
-              )
-              .join("\n"),
+            capabilities.flatMap(({ key, label, read, write }) =>
+              Object.entries(c[key] || {}).map(([id, level]) =>
+                (names.get(id) || "Unavailable Space") + " · " + label + " · " +
+                  (level === "write" ? write : read),
+              ),
+            ).join("\n"),
           );
           if (!expired && !c.revoked)
             button(row, "Disconnect", async (b) => {

@@ -64,7 +64,7 @@ type assetSaveInput struct {
 }
 
 type spacesListOutput struct {
-	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only connected Family Space. Use unless the person requested a specific Space. Permissions still apply."`
+	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only Family Space with general access. For separate tools check their advertised permission. Never switch Spaces when access is missing."`
 	Spaces         []Space `json:"spaces"`
 }
 
@@ -242,9 +242,21 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 	out.Spaces, err = read(ctx, s, onRecord, s.api.Spaces)
 	out.Spaces, out.DefaultSpaceID = PrioritizeSpaces(out.Spaces)
 	s.rememberSpaces(out.Spaces)
+	var general []Space
 	for i := range out.Spaces {
-		out.Spaces[i].Access = s.access[out.Spaces[i].ID]
+		permissions := s.spaces[out.Spaces[i].ID]
+		out.Spaces[i].Access = permissions.Access
+		out.Spaces[i].Debtus = permissions.Debtus
+		out.Spaces[i].Contacts = permissions.Contacts
+		out.Spaces[i].Calendar = permissions.Calendar
+		out.Spaces[i].Budget = permissions.Budget
+		if permissions.Access == "read" || permissions.Access == "write" {
+			general = append(general, out.Spaces[i])
+		}
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
+	}
+	if s.hosted {
+		_, out.DefaultSpaceID = PrioritizeSpaces(general)
 	}
 	return
 }
@@ -350,7 +362,8 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
 		f.text += " This Space may have no time zone of its own, so give a time_zone."
 	}
-	out.Access = s.access[in.SpaceID]
+	out.Access = s.spaces[in.SpaceID].Access
+	out.HappeningEditor = s.spaces[in.SpaceID].Calendar == "write"
 	for i := range out.Events {
 		out.Events[i].Link = s.link(in.SpaceID, "happening", out.Events[i].ID)
 	}
