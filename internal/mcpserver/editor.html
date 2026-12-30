@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sneat editor</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --ink: light-dark(#172a2c, #edf5f6);
+      --soft: light-dark(#52696a, #a5bcbc);
+      --line: light-dark(#c9dada, #465b5e);
+      --sheet: light-dark(#f4f8f7, #243639);
+      --teal: light-dark(#08685d, #83e5c4);
+      --paper: light-dark(#fff, #152225);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+    main { padding: clamp(12px, 4vw, 23px); max-width: 760px; margin: auto; }
+    h1 { font-size: 21px; }
+    h2 { font-size: 16px; }
+    button {
+      font: inherit;
+      font-weight: 600;
+      color: inherit;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    button.primary { color: var(--paper); background: var(--teal); border-color: transparent; }
+    button:disabled { opacity: .55; cursor: default; }
+    /* editorStyles */
+  </style>
+</head>
+<body>
+  <main id="root" aria-label="Sneat editor"><p role="status">Opening Sneat…</p></main>
+  <script>
+    "use strict";
+    /* editorScript */
+    const root = document.getElementById("root");
+    let args = {}, origin, seq = 0;
+    const pending = new Map();
+    function send(packet) {
+      parent.postMessage({ jsonrpc: "2.0", ...packet }, origin && origin !== "null" ? origin : "*");
+    }
+    function ask(method, params) {
+      return new Promise((resolve, reject) => {
+        const id = ++seq;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(Error("Unavailable"));
+        }, 20000);
+        pending.set(id, (packet) => {
+          clearTimeout(timer);
+          if (packet.error || packet.result?.isError) reject(Error("Unavailable"));
+          else resolve(packet.result);
+        });
+        send({ id, method, params });
+      });
+    }
+    window.addEventListener("message", (event) => {
+      if (event.source !== parent || parent === window || event.data?.jsonrpc !== "2.0" ||
+          (origin && origin !== event.origin)) return;
+      const packet = event.data;
+      if (!packet.method && pending.has(packet.id)) {
+        origin ||= event.origin;
+        pending.get(packet.id)(packet);
+        pending.delete(packet.id);
+        return;
+      }
+      if (!origin) return;
+      if (packet.method === "ui/notifications/tool-input") args = packet.params.arguments;
+      if (packet.method === "ui/notifications/tool-result") {
+        if (args.space_id && packet.params?._meta?.sneat_card) {
+          showSneatEditor(root, ask, args, packet.params);
+        } else root.textContent = "The item is unavailable. Check the response in chat.";
+      }
+      if (packet.method === "ui/notifications/host-context-changed" && packet.params.theme) {
+        document.documentElement.style.colorScheme = packet.params.theme;
+      }
+      if (packet.method === "ui/notifications/tool-cancelled") root.textContent = "Request cancelled.";
+      if (packet.method === "ui/resource-teardown") send({ id: packet.id, result: {} });
+    });
+    ask("ui/initialize", {
+      appInfo: { name: "sneat-editor", version: "1.0.0" },
+      appCapabilities: {},
+      protocolVersion: "2026-01-26",
+    }).then((init) => {
+      document.documentElement.style.colorScheme = init.hostContext?.theme || "";
+      send({ method: "ui/notifications/initialized", params: {} });
+      new ResizeObserver(() => send({ method: "ui/notifications/size-changed", params: {
+        height: Math.ceil(root.getBoundingClientRect().height),
+      } })).observe(root);
+    }).catch(() => { root.textContent = "Open the item from chat."; });
+  </script>
+</body>
+</html>
