@@ -9,7 +9,7 @@ import (
 )
 
 // Changing the resource URI invalidates cached views in hosts.
-const calendarURI = "ui://sneat/calendar-5.html"
+const calendarURI = "ui://sneat/calendar-6.html"
 
 // EditorURI presents contact search, contact profiles and happening details.
 const EditorURI = "ui://sneat/editor-2.html"
@@ -20,6 +20,9 @@ var calendarView string
 
 //go:embed calendar-compose.js
 var calendarCompose string
+
+//go:embed calendar-upcoming.js
+var calendarUpcoming string
 
 //go:embed editor.html
 var editorView string
@@ -45,7 +48,8 @@ func viewMetadata(name string) mcp.Meta {
 }
 
 func registerCalendar(m *mcp.Server) {
-	registerView(m, calendarURI, "Sneat calendar", strings.Replace(calendarView, "/* calendarCompose */", calendarCompose, 1))
+	view := strings.NewReplacer("/* calendarCompose */", calendarCompose, "/* calendarUpcoming */", calendarUpcoming).Replace(calendarView)
+	registerView(m, calendarURI, "Sneat calendar", view)
 }
 
 func RegisterEditor(m *mcp.Server) {

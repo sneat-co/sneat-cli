@@ -135,7 +135,7 @@ func (s *server) addTools(m *mcp.Server) map[string]bool {
 		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
 		s.listItemsSetDone)
 	add(m, s.hosted, names, "events_list", "List events", readOnly,
-		"Lists what is on in a Space from one date to another. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
+		"Lists what is on in a Space from one date to another. For a general calendar request without dates, request today through the next seven days in the Space's calendar time zone in one call. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
 		s.eventsList)
 	add(m, s.hosted, names, "event_create", "Create an event", adds,
 		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+whichSpace,

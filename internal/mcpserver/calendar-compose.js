@@ -1,3 +1,9 @@
+const eventRetryWindow = 10 * 60 * 1000;
+
+function draftRetryExpired(current) {
+  return current.request && (Date.now() >= current.retryUntil || performance.now() >= current.monotonicRetryUntil);
+}
+
 function eventDraftAction() {
   if (!page || !args.space_id || !zone()) return;
   if (page?.access === "write" && caps.serverTools) return "save";
@@ -98,6 +104,11 @@ function renderDraftReview(section, actions, current) {
     status,
   );
 
+  if (!current.pending && !current.finished && draftRetryExpired(current)) {
+    status.textContent = "The safe retry window has ended. Check your Sneat calendar for this event before creating it again.";
+    actions.append(btn("Back to calendar", closeDraft));
+    return h;
+  }
   if (current.finished) {
     actions.append(btn("Back to calendar", closeDraft));
     return h;
@@ -148,12 +159,20 @@ function confirmDraft(event) {
 
 async function saveDraft(current) {
   if (draft !== current || current.pending || eventDraftAction() !== "save") return;
-  current.request ||= { ...current.preview, operation_id: draftOperationID() };
+  if (draftRetryExpired(current)) {
+    renderDraft();
+    return;
+  }
+  if (!current.request) {
+    current.request = { ...current.preview, operation_id: draftOperationID() };
+    current.retryUntil = Date.now() + eventRetryWindow;
+    current.monotonicRetryUntil = performance.now() + eventRetryWindow;
+  }
   current.pending = true;
   current.feedback = "Saving event…";
   renderDraft();
   try {
-    const result = await ask("tools/call", { name: "event_create", arguments: current.request });
+    const result = await ask("tools/call", { name: "event_create", arguments: current.request }, 50000);
     if (draft !== current) return;
     const event = result?.structuredContent;
     if (event?.removed_since) {
@@ -162,6 +181,9 @@ async function saveDraft(current) {
     } else if (isDraftConfirmation(event, current.request)) {
       confirmDraft(event);
       return;
+    } else if (event?.event_id && event.already_applied_at) {
+      current.finished = true;
+      current.feedback = "Sneat saved this event earlier. Its details have changed. Check the calendar for the updated event.";
     } else {
       throw Error("Missing save confirmation");
     }

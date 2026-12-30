@@ -4,6 +4,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   assert = require("node:assert/strict");
 const html = fs.readFileSync(path.join(__dirname, "../calendar.html"), "utf8")
+  .replace("/* calendarUpcoming */", fs.readFileSync(path.join(__dirname, "../calendar-upcoming.js"), "utf8"))
   .replace("/* calendarCompose */", fs.readFileSync(path.join(__dirname, "../calendar-compose.js"), "utf8"));
 const input = {
   space_id: "sample",
@@ -83,7 +84,7 @@ async function mount(browser, width, theme, capabilities = { updateModelContext:
           const { from, to } = m.params.arguments;
           const eventDay = window.saved?.start.slice(0, 10);
           result = {
-            structuredContent: {
+            structuredContent: window.agendaPages?.shift() || {
               time_zone: input.time_zone,
               access: initial.access,
               space_title: initial.space_title,
@@ -140,12 +141,15 @@ async function run(browser, width, theme) {
     phoneTarget: width <= 420, iconOnly: width <= 420,
   });
   await f.getByRole("heading", { name: "28 Dec 2026 – 3 Jan 2027" }).waitFor();
+  await f.getByRole("heading", { name: "Monday 28 Dec", exact: true }).waitFor();
   assert.equal(await f.locator("footer").count(), 0);
   await click(/Swim practice/);
   await f.getByText("Part of a repeating event").waitFor();
   await shot("detail");
   await click("Open in Sneat");
   await click("‹ Week");
+  await f.getByRole("heading", { name: "Monday 28 Dec", exact: true }).waitFor();
+  assert(await f.getByRole("button", { name: /Swim practice/ }).evaluate((e) => e === document.activeElement));
   await click(/Fri 1 Jan/);
   assert.equal(await f.locator(".item i").count(), 0);
   await f.getByText("<i>Holiday</i>").waitFor();
@@ -304,6 +308,86 @@ async function fallback(browser) {
   assert.deepEqual(errors, []);
   await page.close();
 }
+
+async function expiry(browser) {
+  const { page, f, click, errors } = await mount(browser, 390, "dark");
+  await click("Plan event");
+  await f.getByLabel("Event title").fill("Check this later");
+  await click("Review event");
+  await click("Save event");
+  await page.waitForFunction(() => sent.some((m) => m.params?.name === "event_create"));
+  await page.evaluate(() => {
+    const request = sent.find((m) => m.params?.name === "event_create");
+    reply(request.id, { error: { code: -32603, message: "Lost reply" } });
+  });
+  await f.getByText(/hasn’t confirmed the save/).waitFor();
+  await f.locator("body").evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 10 * 60 * 1000 + 1;
+  });
+  await click("Retry save");
+  await f.getByText(/safe retry window has ended/).waitFor();
+  await f.getByRole("heading", { name: "Check this later" }).waitFor();
+  assert.equal(await page.evaluate(() => sent.filter((m) => m.params?.name === "event_create").length), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function upcoming(browser) {
+  const event = (id, title, start, end, extra = {}) => ({
+    ...sample, event_id: id, title, start, end, repeats: false, ...extra,
+  });
+  const firstSlot = event("visit", "Library visit", "2027-01-02T09:00:00+00:00", "2027-01-02T10:00:00+00:00", { slot_id: "moved", repeats: true }),
+    secondSlot = { ...firstSlot, start: "2027-01-02T10:00:00+00:00", end: "2027-01-02T11:00:00+00:00" },
+    overnight = event("overnight", "Overnight watch", "2026-12-29T23:30:00+00:00", "2026-12-30T01:00:00+00:00"),
+    cancelled = event("cancelled", "Market", "2026-12-30T18:00:00+00:00", "2026-12-30T19:00:00+00:00", { status: "cancelled" }),
+    extra = event("future", "Garden visit", "2027-01-04T10:00:00+00:00", "2027-01-04T11:00:00+00:00");
+  const { page, f, click, shot, errors } = await mount(browser, 390, "light", { serverTools: {} }, {
+    ...agenda, events: [firstSlot, cancelled, ...agenda.events, overnight, secondSlot, firstSlot], next_cursor: "this-week",
+  });
+  const titles = () => f.locator(".upcoming .item-title").allTextContents();
+  await f.getByText("No events shown for this day yet.").waitFor();
+  assert.deepEqual(await titles(), ["Overnight watch", "Swim practice", "Lunch at the pier", "<i>Holiday</i>", "Library visit"]);
+  await shot("upcoming");
+  await click(/Overnight watch/);
+  await click("‹ Week");
+  assert(await f.getByRole("button", { name: /Overnight watch/ }).evaluate((e) => e === document.activeElement));
+  const more = "Show more upcoming happenings";
+  await click(more);
+  assert.deepEqual((await titles()).slice(-2), ["Library visit", "Library visit"]);
+  const listCalls = () => page.evaluate(() => sent.filter((m) => m.params?.name === "events_list").map((m) => m.params.arguments));
+  assert.deepEqual(await listCalls(), []);
+  await page.evaluate(({ agenda, firstSlot, extra }) => {
+    window.agendaPages = [
+      { ...agenda, events: [firstSlot] },
+      { ...agenda, events: [extra], next_cursor: "next-week" },
+      { ...agenda, events: [{ ...extra, event_id: "other future", title: "Morning hike" }] },
+    ];
+  }, { agenda, firstSlot, extra });
+  await click(more);
+  await f.getByRole("button", { name: more }).evaluate((e) => !e.disabled);
+  assert.equal((await titles()).length, 6);
+  await click(more);
+  await f.getByText("Partial upcoming results").waitFor();
+  await f.getByRole("button", { name: /Garden visit/ }).waitFor();
+  await click(more);
+  await f.getByRole("button", { name: /Morning hike/ }).waitFor();
+  assert.equal(await f.getByText("Partial upcoming results").count(), 0);
+  assert.deepEqual((await listCalls()).map(({ from, to, cursor }) => [from, to, cursor]), [
+    ["2026-12-28", "2027-01-03", "this-week"],
+    ["2027-01-04", "2027-01-10", undefined],
+    ["2027-01-04", "2027-01-10", "next-week"],
+  ]);
+  await click(/Wed 30 Dec/);
+  await f.getByRole("heading", { name: "Wednesday 30 Dec", exact: true }).waitFor();
+  await f.locator(".day-agenda").getByRole("button", { name: /Overnight watch/ }).waitFor();
+  assert(await f.locator(".day-agenda .cancelled .item-title").evaluate((e) => getComputedStyle(e).textDecorationLine === "line-through"));
+  assert(!(await titles()).includes("Overnight watch"));
+  assert(!(await titles()).includes("Market"));
+  await shot("selected-and-upcoming");
+  assert.deepEqual(errors, []);
+  await page.close();
+}
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -314,6 +398,10 @@ async function fallback(browser) {
       }
     await fallback(browser);
     console.log("Local chat fallback passed");
+    await expiry(browser);
+    console.log("Expired retry kept the draft and sent no write");
+    await upcoming(browser);
+    console.log("Upcoming order, exact deduplication, and paging passed");
   } finally {
     await browser.close();
   }
