@@ -60,18 +60,24 @@ func (c Config) registerCards(m *mcp.Server, owner, id string, grants grantedAcc
 type cardTool struct {
 	name, title, description string
 	editor, appOnly, write   bool
+	resource                 string
+	requiresWrite            bool
 }
 
 func addCardTool[In any](m *mcp.Server, tool cardTool, call func(context.Context, In) (*mcp.CallToolResult, error)) {
 	meta := mcp.Meta{}
 	scopes := []string{readScope}
-	if tool.write {
+	if tool.write || tool.requiresWrite {
 		scopes = append(scopes, writeScope)
 	}
 	meta["securitySchemes"] = []map[string]any{{"type": "oauth2", "scopes": scopes}}
+	resource := tool.resource
 	if tool.editor {
-		ui := map[string]any{"resourceUri": mcpserver.EditorURI}
-		meta["openai/outputTemplate"] = mcpserver.EditorURI
+		resource = mcpserver.EditorURI
+	}
+	if resource != "" {
+		ui := map[string]any{"resourceUri": resource}
+		meta["openai/outputTemplate"] = resource
 		meta["openai/widgetAccessible"] = true
 		if tool.appOnly {
 			ui["visibility"] = []string{"app"}
@@ -162,9 +168,14 @@ func (s cardSession) signature(tool string, patch any, expiry string) string {
 }
 
 func (s cardSession) validates(tool string, patch any, proof string, now time.Time) bool {
+	until, ok := s.reviewProofExpiry(tool, patch, proof)
+	return ok && now.Before(until)
+}
+
+func (s cardSession) reviewProofExpiry(tool string, patch any, proof string) (time.Time, bool) {
 	expiry, signature, ok := strings.Cut(proof, ".")
 	unix, err := strconv.ParseInt(expiry, 10, 64)
-	return ok && err == nil && now.Before(time.Unix(unix, 0)) && len(signature) == 43 &&
+	return time.Unix(unix, 0), ok && err == nil && len(signature) == 43 &&
 		hmac.Equal([]byte(signature), []byte(s.signature(tool, patch, expiry)))
 }
 

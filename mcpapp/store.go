@@ -26,6 +26,13 @@ func (s GrantStore) Get(ctx context.Context, id string) (g Grant, err error) {
 	err = s.DB.Get(ctx, row(id, &g))
 	return
 }
+
+// GetInTransaction binds the permission read to the same transaction as the
+// saved event. A revocation racing that transaction invalidates its read.
+func (s GrantStore) GetInTransaction(ctx context.Context, tx dal.ReadTransaction, id string) (g Grant, err error) {
+	err = tx.Get(ctx, row(id, &g))
+	return
+}
 func (s GrantStore) Update(ctx context.Context, id string, change func(*Grant) error) error {
 	return s.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		var g Grant

@@ -135,7 +135,7 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 			"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label,
 			"spaces": spaces, "suggested_general_access": suggestedGeneralAccess(spaces, write),
 			"write": write, "offline": offline, "debtus": c.RegisterDebtus != nil,
-			"contacts": c.contactsReady(), "calendar": write && c.calendarReady(), "budget": c.budgetReady(),
+			"contacts": c.contactsReady(), "calendar": write && c.calendarPermissionReady(), "budget": c.budgetReady(),
 		})
 		return
 	}
@@ -206,7 +206,7 @@ func (c Config) validateConsent(spaces []Space, in request, write bool) string {
 		{in.Spaces, "invalid_space_access", true, write},
 		{in.Debtus, "invalid_debtus_access", c.RegisterDebtus != nil, write && c.RegisterDebtus != nil},
 		{in.Contacts, "invalid_contacts_access", c.contactsReady(), write && c.contactsReady()},
-		{in.Calendar, "invalid_calendar_access", false, write && c.calendarReady()},
+		{in.Calendar, "invalid_calendar_access", false, write && c.calendarPermissionReady()},
 		{in.Budget, "invalid_budget_access", c.budgetReady(), false},
 	} {
 		if len(capability.choices) > maxGrantedSpaces {

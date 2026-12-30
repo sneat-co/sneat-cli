@@ -9,7 +9,10 @@ import (
 )
 
 // Changing the resource URI invalidates cached views in hosts.
-const calendarURI = "ui://sneat/calendar-6.html"
+const calendarURI = "ui://sneat/calendar-7.html"
+
+// CalendarURI lets hosted app-only tools link to the saved-event card.
+const CalendarURI = calendarURI
 
 // EditorURI presents contact search, contact profiles and happening details.
 const EditorURI = "ui://sneat/editor-2.html"
@@ -23,6 +26,9 @@ var calendarCompose string
 
 //go:embed calendar-upcoming.js
 var calendarUpcoming string
+
+//go:embed calendar-saved-event.js
+var calendarSavedEvent string
 
 //go:embed editor.html
 var editorView string
@@ -48,7 +54,7 @@ func viewMetadata(name string) mcp.Meta {
 }
 
 func registerCalendar(m *mcp.Server) {
-	view := strings.NewReplacer("/* calendarCompose */", calendarCompose, "/* calendarUpcoming */", calendarUpcoming).Replace(calendarView)
+	view := strings.NewReplacer("/* calendarCompose */", calendarCompose, "/* calendarUpcoming */", calendarUpcoming, "/* calendarSavedEvent */", calendarSavedEvent).Replace(calendarView)
 	registerView(m, calendarURI, "Sneat calendar", view)
 }
 

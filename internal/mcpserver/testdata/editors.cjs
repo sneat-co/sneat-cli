@@ -11,6 +11,7 @@ const component = (file) => src(file)
   .replace("/* editorStyles */", src("editor.css"))
   .replace("/* editorScript */", src("editor.js"))
   .replace("/* calendarUpcoming */", src("calendar-upcoming.js"))
+  .replace("/* calendarSavedEvent */", src("calendar-saved-event.js"))
   .replace("/* calendarCompose */", src("calendar-compose.js"));
 const contact = {
   kind: "contact", title: "Alex Rowan", space: "Home", target: "contact",

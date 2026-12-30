@@ -143,13 +143,14 @@ function isDraftConfirmation(event, input) {
     event.time_zone === input.time_zone;
 }
 
-function confirmDraft(event) {
+function confirmDraft(event, result) {
   draft = null;
   savedInCard = event;
   picked = event;
   focusDay = dateOf(event.start);
   created = true;
   message = "";
+  beginSavedEventSetup(result, event);
   render();
   const heading = root.querySelector("h1");
   heading.tabIndex = -1;
@@ -179,7 +180,7 @@ async function saveDraft(current) {
       current.finished = true;
       current.feedback = "Sneat saved this event earlier, but it has since been removed.";
     } else if (isDraftConfirmation(event, current.request)) {
-      confirmDraft(event);
+      confirmDraft(event, result);
       return;
     } else if (event?.event_id && event.already_applied_at) {
       current.finished = true;

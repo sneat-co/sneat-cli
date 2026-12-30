@@ -25,6 +25,8 @@ After a change, tell the person what was changed and give the link if there is o
 
 const contactsGuidance = " For contacts, check the selected Space's contacts permission. If it is missing, ask the person to reconnect Sneat App from their assistant's settings and enable Contacts for that Space. To show contacts without a search term, call contacts_search with that space_id and omit query."
 
+const savedEventGuidance = " After event_create succeeds, confirm the event is saved and show its card. If the person has not already said who is participating or whether there is an expected cost, ask briefly for the missing information. For an expected cost ask for the total amount and currency, never infer a split or report it paid or included in a monthly budget. If the card offers optional setup, let the person pick family members and review and save the details there. Do not call event_create again to add those details."
+
 // Options configure New.
 type Options struct {
 	// Hosted uses client-stable operation IDs across stateless HTTP requests.
@@ -34,9 +36,10 @@ type Options struct {
 	// DefaultSpaceID is the hosted connection's saved preference.
 	DefaultSpaceID string
 	// HostedContactsAvailable indicates that the host offers separate Contacts access.
-	HostedContactsAvailable bool
-	API                     API
-	Version                 string
+	HostedContactsAvailable   bool
+	HostedSavedEventAvailable bool
+	API                       API
+	Version                   string
 	// AppURL is the start of links to records. DefaultAppURL if empty.
 	AppURL string
 	// SignInHelp tells how to sign in, as a sentence.
@@ -99,6 +102,9 @@ func New(o Options) *mcp.Server {
 	if o.HostedContactsAvailable {
 		spaceListGuidance = contactsGuidance
 		guidance += contactsGuidance
+	}
+	if o.HostedSavedEventAvailable {
+		guidance += savedEventGuidance
 	}
 	m := mcp.NewServer(
 		&mcp.Implementation{Name: "sneat", Title: "Sneat", Version: o.Version, WebsiteURL: s.appURL},
