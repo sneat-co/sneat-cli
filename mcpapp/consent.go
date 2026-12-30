@@ -23,7 +23,8 @@ var consentHTML string
 var signInJS string
 
 var signInIntegrity = "sha256-" + scriptDigest(signInJS)
-var renderedConsent = strings.ReplaceAll(consentHTML, "__SNEAT_SIGN_IN_INTEGRITY__", signInIntegrity)
+var renderedConsent = strings.NewReplacer("__SNEAT_SIGN_IN_INTEGRITY__", signInIntegrity,
+	"/* currencyCountries */", mcpserver.CurrencyCountries).Replace(consentHTML)
 
 func consentPage(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -62,13 +63,18 @@ type request struct {
 	ID             string
 	Cursor         string
 	Spaces         map[string]string
-	DefaultSpaceID string `json:"default_space_id,omitempty"`
+	DefaultSpaceID string                `json:"default_space_id,omitempty"`
+	CurrencySetup  *currencySetupRequest `json:"currency_setup,omitempty"`
 }
 
 func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	var in request
 	if r.Header.Get("Origin") != authOrigin || bearer(r) == "" || json.NewDecoder(r.Body).Decode(&in) != nil {
 		reject(w, 403, "invalid_request")
+		return
+	}
+	if in.CurrencySetup != nil {
+		c.manageCurrencySetup(w, r, in)
 		return
 	}
 	ctx := r.Context()
@@ -137,6 +143,7 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 			"write": write, "offline": offline, "debtus": c.RegisterDebtus != nil,
 			"contacts": c.contactsReady(), "calendar": write && c.calendarReady(),
 			"saved_event_setup": write && c.savedEventsReady(), "budget": c.budgetReady(),
+			"currency_setup": c.currencySetupReady(),
 		})
 		return
 	}
@@ -245,7 +252,7 @@ func allowsAccess(level string, read, write bool) bool {
 }
 
 var scriptHash = func() string {
-	_, script, _ := strings.Cut(consentHTML, `<script type="module">`)
+	_, script, _ := strings.Cut(renderedConsent, `<script type="module">`)
 	script, _, _ = strings.Cut(script, "</script>")
 	return scriptDigest(script)
 }()

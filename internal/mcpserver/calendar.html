@@ -134,8 +134,10 @@
         gap: 8px;
         grid-template-columns: minmax(0, 1fr) minmax(90px, auto);
       }
-      .setup-cost select {
+      .setup-cost select,
+      .setup-country select {
         display: block;
+        max-width: 100%;
         margin-top: 4px;
         padding: 10px 6px;
         font: inherit;
@@ -143,6 +145,11 @@
         border: 1px solid var(--line);
         border-radius: 9px;
         background: var(--sheet);
+      }
+      .setup-country label {
+        margin: 0;
+        max-width: 100%;
+        min-width: 0;
       }
       .setup-actions {
         justify-content: flex-end;
@@ -290,7 +297,7 @@
       }
       .item {
         display: grid;
-        grid-template-columns: 63px minmax(0, 1fr) 10px;
+        grid-template-columns: 68px minmax(0, 1fr) 10px;
         align-items: center;
         gap: 12px;
         width: 100%;
@@ -451,6 +458,7 @@
     </main>
     <script>
       "use strict";
+      /* currencyCountries */
       /* editorScript */
       /* calendarUpcoming */
       // Only speak the MCP Apps protocol to our embedding host. No cookies or network.
