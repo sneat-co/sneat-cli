@@ -56,7 +56,7 @@ func githubSavingState(state string) string {
 	case "on":
 		return "Saving automatically"
 	case "problem":
-		return "Temporary problem; Sneat keeps trying"
+		return "Saving has stopped for now; Sneat tries again by itself"
 	case "stopped":
 		return "Saving stopped; an admin must reconnect"
 	default:
