@@ -463,7 +463,7 @@
       if (location.search || location.hash)
         history.replaceState(null, "", location.pathname);
       if (connecting && !query) throw Error();
-      if (!customElements.get("sneat-sign-in")) throw Error();
+      const { createFirebaseSignInActions } = globalThis.SneatMCPAuth;
       const [{ initializeApp }, sdk, config] = await Promise.all([
         import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js"),
         import("https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js"),
@@ -474,6 +474,7 @@
         persistence: sdk.inMemoryPersistence,
         popupRedirectResolver: sdk.browserPopupRedirectResolver,
       });
+      const firebaseActions = createFirebaseSignInActions(auth, sdk);
       async function loadAccessSettings() {
         switchAccount.disabled = true;
         retry.hidden = true;
@@ -488,32 +489,6 @@
           retry.hidden = false;
         } finally {
           switchAccount.disabled = false;
-        }
-      }
-      function providerFor(id) {
-        switch (id) {
-          case "google.com": {
-            const provider = new sdk.GoogleAuthProvider();
-            provider.setCustomParameters({ prompt: "select_account" });
-            return provider;
-          }
-          case "apple.com": {
-            const provider = new sdk.OAuthProvider(id);
-            provider.addScope("email");
-            provider.addScope("name");
-            return provider;
-          }
-          case "microsoft.com": {
-            const provider = new sdk.OAuthProvider(id);
-            provider.setCustomParameters({ prompt: "select_account" });
-            return provider;
-          }
-          case "facebook.com":
-            return new sdk.FacebookAuthProvider();
-          case "github.com":
-            return new sdk.GithubAuthProvider();
-          default:
-            throw Object.assign(new Error(), { code: "auth/operation-not-allowed" });
         }
       }
       let pending = false;
@@ -551,11 +526,11 @@
       }
       signin.actions = {
         signInWithProvider: (id, signal) =>
-          signIn(signal, () => sdk.signInWithPopup(auth, providerFor(id))),
+          signIn(signal, () => firebaseActions.signInWithProvider(id)),
         signInWithEmail: (email, password, signal) =>
-          signIn(signal, () => sdk.signInWithEmailAndPassword(auth, email, password), true),
+          signIn(signal, () => firebaseActions.signInWithEmail(email, password), true),
         resetPassword: (email, signal) =>
-          runAuthAction(signal, () => sdk.sendPasswordResetEmail(auth, email)),
+          runAuthAction(signal, () => firebaseActions.resetPassword(email)),
       };
       retry.onclick = loadAccessSettings;
       switchAccount.onclick = async () => {

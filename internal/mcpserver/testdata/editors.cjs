@@ -366,10 +366,14 @@ async function testConsent(browser, width) {
           }
           export const signInWithPopup = (auth, provider) => {
             if (location.search || location.hash) throw new Error("OAuth query reached a popup");
-            return credential(auth, provider.id + "@example.invalid");
+            const finish = () => credential(auth, provider.id + "@example.invalid");
+            if (provider.id === "apple.com") {
+              return new Promise((resolve) => { window.completePopup = () => resolve(finish()); });
+            }
+            return finish();
           };
           export const signInWithEmailAndPassword = (auth, email) => credential(auth, email, !email.startsWith("unverified"));
-          export const signOut = async (auth) => { auth.currentUser = null; };
+          export const signOut = async (auth) => { auth.currentUser = null; window.signedOut = true; };
           export const sendPasswordResetEmail = async () => {};
           export class OAuthProvider {
             constructor(id) {this.id = id;}
@@ -419,6 +423,12 @@ async function testConsent(browser, width) {
     await wait(button("Sign in with " + provider));
   }
   await noOverflow(page.locator("html"));
+  assert.equal(grants, 0);
+  await button("Sign in with Apple").click(timeout);
+  await button("Stop waiting").click(timeout);
+  await wait(page.getByText("Stopped waiting. You can try again."));
+  await page.evaluate(() => window.completePopup());
+  await page.waitForFunction(() => window.signedOut);
   assert.equal(grants, 0);
   await button("Sign in with Google").click(timeout);
   assert.equal(page.url(), "https://sneat.fixture/mcp/authorize");
@@ -517,7 +527,7 @@ async function testConsent(browser, width) {
   assert.equal(posted, saved);
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(`Consent ${width}px: typed recommendations, a single default picker, keyboard permission changes, reviewed grant, and matching manager labels with no overflow.`);
+  console.log(`Consent ${width}px: shared sign-in, late popup cleanup, account switch, email verification, password reset and retry, reviewed default Space and permissions, no overflow.`);
 }
 
 (async () => {

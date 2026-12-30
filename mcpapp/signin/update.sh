@@ -19,9 +19,11 @@ if [ "$actual" != "$expected" ]; then
 fi
 
 cd "$stage"
-tar -xf auth-ui.tgz package/browser/main.js package/browser/3rdpartylicenses.txt
+tar -xf auth-ui.tgz package/browser/main.js package/browser/3rdpartylicenses.txt \
+  package/esm2022/web-component/firebase/index.js
 cat > register.mjs <<'EOF'
 import { defineSneatSignIn } from './package/browser/main.js';
+export { createFirebaseSignInActions } from './package/esm2022/web-component/firebase/index.js';
 defineSneatSignIn();
 EOF
 
@@ -33,7 +35,7 @@ esbuild() {
   fi
 }
 [ "$(esbuild --version)" = 0.28.2 ]
-esbuild register.mjs --bundle --format=iife --minify --outfile=sign-in.js
+esbuild register.mjs --bundle --format=iife --global-name=SneatMCPAuth --minify --outfile=sign-in.js
 {
   cat sign-in.js
   printf '\n/*!\n'
