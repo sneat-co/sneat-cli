@@ -39,7 +39,7 @@ type BrowserFlow interface {
 // a normal Firebase session for the existing CLI clients.
 type DeviceFlow interface {
 	Run(ctx context.Context, output, errorOutput io.Writer) (sneatauth.Result, error)
-	Logout(ctx context.Context) error
+	Logout(ctx context.Context, original session.Session) error
 }
 
 // Env holds injected process dependencies so commands stay unit-testable.

@@ -136,33 +136,40 @@ func (f *Flow) Run(ctx context.Context, output, errorOutput io.Writer) (sneataut
 	}, nil
 }
 
-// Logout revokes the remote OAuth grant before deleting the selected local
-// session. deviceauth deliberately preserves local credentials on failure.
-func (f *Flow) Logout(ctx context.Context) error {
+// Logout revokes the originally selected remote OAuth grant before deleting
+// its local session. A failed revocation leaves the session available to retry.
+func (f *Flow) Logout(ctx context.Context, original session.Session) error {
 	if f == nil || f.client == nil || f.store == nil {
 		return errors.New("device flow is not configured")
 	}
-	credential, err := f.client.ScopedStore(f.store).Load()
-	if err != nil {
-		return err
+	if original.Issuer != f.client.Issuer() || original.ClientID != ClientID {
+		return deviceauth.ErrCredentialScopeMismatch
 	}
-	if !credential.Expiry.IsZero() && !time.Now().Before(credential.Expiry.Add(-time.Minute)) {
+	current := original
+	if !current.ExpiresAt.IsZero() && !time.Now().Before(current.ExpiresAt.Add(-time.Minute)) {
 		if f.options.Refresh == nil {
 			return errors.New("device flow: Firebase session refresher is required")
 		}
-		refreshed, err := f.options.Refresh.Refresh(ctx, credential.RefreshToken)
+		refreshed, err := f.options.Refresh.Refresh(ctx, current.RefreshToken)
 		if err != nil {
 			return fmt.Errorf("refresh Firebase session before logout: %w", err)
 		}
-		credential.AccessToken = refreshed.IDToken
+		current.IDToken = refreshed.IDToken
 		if refreshed.RefreshToken != "" {
-			credential.RefreshToken = refreshed.RefreshToken
+			current.RefreshToken = refreshed.RefreshToken
 		}
-		credential.Expiry = time.Now().Add(refreshed.ExpiresIn)
-		credential.TokenType = "Bearer"
-		if err := f.client.ScopedStore(f.store).Save(credential); err != nil {
+		current.ExpiresAt = time.Now().Add(refreshed.ExpiresIn)
+		current.TokenType = "Bearer"
+		if err := session.SaveRefresh(f.options.Store, original, current, refreshed.UID); err != nil {
 			return fmt.Errorf("save refreshed Firebase session before logout: %w", err)
 		}
 	}
-	return f.client.Logout(ctx, f.store)
+	revokeContext := context.WithValue(ctx, oauth2.HTTPClient, f.options.HTTPClient)
+	if err := f.client.Revoke(revokeContext, current.IDToken); err != nil {
+		return err
+	}
+	if err := session.ClearIfCurrent(f.options.Store, current); err != nil {
+		return fmt.Errorf("delete device credential after revocation: %w", err)
+	}
+	return nil
 }

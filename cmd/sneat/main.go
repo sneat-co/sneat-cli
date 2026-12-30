@@ -196,7 +196,7 @@ func newEnv(info buildinfo.Info) (commands.Env, error) {
 		NewMCPAPI: func(cfg config.Config) mcpserver.API {
 			// Each call of a tool brings a context with a deadline.
 			auth := sneatauth.New(sneatauth.Options{APIKey: cfg.APIKey, AuthEmulatorHost: cfg.AuthEmulatorHost})
-			ts := tokensrc.NewShared(tokensrc.FromEnvOrSession(os.Getenv, context.Background(), store, auth, time.Now))
+			ts := tokensrc.NewShared(tokensrc.FromEnvOrSession(os.Getenv, context.Background(), tokensrc.BindAccount(store), auth, time.Now))
 			return mcpapi.New(sneatapi.New(cfg.APIBaseURL, ts, nil))
 		},
 		IsTerminal:     func() bool { return term.IsTerminal(int(os.Stdin.Fd())) },

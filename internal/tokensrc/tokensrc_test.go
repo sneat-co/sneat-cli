@@ -3,12 +3,14 @@ package tokensrc
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/sneat-co/sneat-cli/internal/session"
 	"github.com/sneat-co/sneat-cli/internal/sneatauth"
+	"github.com/strongo/deviceauth"
 	"golang.org/x/oauth2"
 )
 
@@ -87,6 +89,239 @@ func TestToken_LoadError(t *testing.T) {
 	src := New(context.Background(), &fakeStore{err: session.ErrNoSession}, &fakeRefresher{}, func() time.Time { return now })
 	if _, err := src.Token(); !errors.Is(err, session.ErrNoSession) {
 		t.Fatalf("err = %v, want ErrNoSession", err)
+	}
+}
+
+func TestBindAccountKeepsCurrentCredentialsForTheFirstIdentity(t *testing.T) {
+	store := &fakeStore{err: session.ErrNoSession}
+	src := New(context.Background(), BindAccount(store), nil, func() time.Time { return now })
+	if _, err := src.Token(); !errors.Is(err, session.ErrNoSession) {
+		t.Fatalf("initial signed-out load: %v", err)
+	}
+	store.err = nil
+	if _, err := src.Token(); !errors.Is(err, session.ErrNoSession) {
+		t.Fatalf("missing account identity: %v", err)
+	}
+	store.sess = session.Session{UID: "user", Project: "project", Issuer: "issuer", IDToken: "first-token", ExpiresAt: at(time.Hour)}
+	for _, value := range []string{"first-token", "renewed-token"} {
+		store.sess.IDToken = value
+		if tok, err := src.Token(); err != nil || tok.AccessToken != value {
+			t.Fatalf("same account should continue with its current token: %v", err)
+		}
+	}
+	original := store.sess
+	for name, change := range map[string]func(*session.Session){
+		"uid":     func(s *session.Session) { s.UID = "other" },
+		"project": func(s *session.Session) { s.Project = "other" },
+		"issuer":  func(s *session.Session) { s.Issuer = "other" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{sess: original}
+			src := New(t.Context(), BindAccount(store), nil, func() time.Time { return now })
+			if _, err := src.Token(); err != nil {
+				t.Fatal(err)
+			}
+			change(&store.sess)
+			if tok, err := src.Token(); !errors.Is(err, ErrAccountChanged) || tok != nil {
+				t.Fatalf("changed identity should fail before returning a token: %v", err)
+			}
+		})
+	}
+}
+
+type refreshFunc func(context.Context, string) (sneatauth.Result, error)
+
+func (f refreshFunc) Refresh(ctx context.Context, token string) (sneatauth.Result, error) {
+	return f(ctx, token)
+}
+
+type memoryKeyring struct{ value deviceauth.Credential }
+
+func (k *memoryKeyring) Save(value deviceauth.Credential) error {
+	k.value = value
+	return nil
+}
+
+func (k *memoryKeyring) Load() (deviceauth.Credential, error) {
+	if k.value.AccessToken == "" {
+		return deviceauth.Credential{}, deviceauth.ErrCredentialNotFound
+	}
+	return k.value, nil
+}
+
+func (k *memoryKeyring) Delete() error {
+	k.value = deviceauth.Credential{}
+	return nil
+}
+
+func TestBoundRefreshValidatesReturnedUID(t *testing.T) {
+	for _, responseUID := range []string{"first", "different", ""} {
+		t.Run("uid="+responseUID, func(t *testing.T) {
+			dir := t.TempDir()
+			store := session.NewSecureStore(&memoryKeyring{}, filepath.Join(dir, "session.json"), filepath.Join(dir, "metadata.json"))
+			original := session.Session{UID: "first", IDToken: "original", ExpiresAt: at(-time.Minute)}
+			if err := store.Save(original); err != nil {
+				t.Fatal(err)
+			}
+			ref := &fakeRefresher{res: sneatauth.Result{UID: responseUID, IDToken: "renewed", ExpiresIn: time.Hour}}
+			src := New(t.Context(), BindAccount(store), ref, func() time.Time { return now })
+			token, err := src.Token()
+			want := "original"
+			if responseUID == original.UID {
+				if err != nil || token == nil || token.AccessToken != "renewed" {
+					t.Fatalf("expected renewed token for the same account, got %v", err)
+				}
+				want = "renewed"
+			} else if !errors.Is(err, ErrAccountChanged) || token != nil {
+				t.Fatalf("expected reconnect for invalid identity, got %v", err)
+			} else {
+				ref.res.UID = original.UID
+				if token, err := src.Token(); token != nil || !errors.Is(err, ErrAccountChanged) {
+					t.Fatalf("the connection should still require a reconnect, got %v", err)
+				}
+			}
+			if saved, err := store.Load(); err != nil || saved.IDToken != want {
+				t.Fatalf("unexpected stored session after refresh, got %v", err)
+			}
+		})
+	}
+}
+
+func TestBoundRefreshRequiresConditionalSessionWrites(t *testing.T) {
+	store := &fakeStore{sess: session.Session{UID: "first", ExpiresAt: at(-time.Minute)}}
+	ref := &fakeRefresher{res: sneatauth.Result{UID: "first", IDToken: "renewed", ExpiresIn: time.Hour}}
+	src := New(t.Context(), BindAccount(store), ref, func() time.Time { return now })
+	if tok, err := src.Token(); tok != nil || err == nil || store.saved != nil {
+		t.Fatalf("a store without conditional writes must not return or save refreshed credentials, got %v", err)
+	}
+}
+
+func TestBoundRefreshDoesNotReplaceNewLoginOrLogout(t *testing.T) {
+	for _, action := range []struct {
+		name        string
+		insecure    bool
+		changeUID   bool
+		removeLogin bool
+	}{
+		{name: "switch_keyring_account", changeUID: true},
+		{name: "switch_plaintext_account", insecure: true, changeUID: true},
+		{name: "sign_in_again"},
+		{name: "sign_out_of_keyring", removeLogin: true},
+		{name: "sign_out_of_plaintext", insecure: true, removeLogin: true},
+	} {
+		t.Run(action.name, func(t *testing.T) {
+			dir := t.TempDir()
+			legacyPath := filepath.Join(dir, "session.json")
+			metaPath := filepath.Join(dir, "session-metadata.json")
+			keyring := &memoryKeyring{}
+			reader := session.NewSecureStore(keyring, legacyPath, metaPath)
+			var writer session.SessionStore = session.NewSecureStore(keyring, legacyPath, metaPath)
+			if action.insecure {
+				writer = session.NewInsecureStore(legacyPath, metaPath)
+			}
+			old := session.Session{
+				UID: "first", Project: "project", IDToken: "first-token",
+				RefreshToken: "first-refresh", ExpiresAt: at(-time.Minute),
+			}
+			if err := writer.Save(old); err != nil {
+				t.Fatal(err)
+			}
+			started := make(chan struct{})
+			done := make(chan struct{})
+			ref := refreshFunc(func(ctx context.Context, refreshToken string) (sneatauth.Result, error) {
+				close(started)
+				select {
+				case <-ctx.Done():
+					return sneatauth.Result{}, ctx.Err()
+				case <-done:
+					if refreshToken != old.RefreshToken {
+						t.Errorf("refresh was not started for the initial session")
+					}
+					return sneatauth.Result{UID: old.UID, IDToken: "renewed", RefreshToken: "rotated", ExpiresIn: time.Hour}, nil
+				}
+			})
+			current := old
+			current.IDToken = "new-login-token"
+			current.RefreshToken = "new-login-refresh"
+			current.ExpiresAt = at(time.Hour)
+			if action.changeUID {
+				current.UID = "second"
+			}
+			src := New(t.Context(), BindAccount(reader), ref, func() time.Time { return now })
+			finished := make(chan error, 1)
+			go func() {
+				token, err := src.Token()
+				if token != nil {
+					t.Error("returned a token from the replaced or removed session")
+				}
+				finished <- err
+			}()
+			select {
+			case <-started:
+			case err := <-finished:
+				t.Fatalf("token request returned before starting its refresh: %v", err)
+			}
+			var writeErr error
+			if action.removeLogin {
+				writeErr = writer.Clear()
+			} else {
+				writeErr = writer.Save(current)
+			}
+			close(done)
+			if err := <-finished; !errors.Is(err, ErrAccountChanged) {
+				t.Errorf("expected reconnect after concurrent session change, got %v", err)
+			}
+			if writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			saved, err := reader.Load()
+			if action.removeLogin {
+				if !errors.Is(err, session.ErrNoSession) {
+					t.Fatalf("logout should leave no session, got %v", err)
+				}
+			} else if err != nil || saved.UID != current.UID || saved.IDToken != current.IDToken || saved.RefreshToken != current.RefreshToken {
+				t.Fatal("the newer sign-in did not survive the refresh")
+			}
+			if token, err := src.Token(); token != nil || !errors.Is(err, ErrAccountChanged) {
+				t.Errorf("the original connection should still require a reconnect, got %v", err)
+			}
+		})
+	}
+}
+
+func TestOrdinaryRefreshDoesNotReplaceNewLoginOrLogout(t *testing.T) {
+	for _, action := range []string{"sign in", "sign out"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			store := session.NewSecureStore(&memoryKeyring{}, filepath.Join(dir, "session.json"), filepath.Join(dir, "metadata.json"))
+			original := session.Session{UID: "first", IDToken: "old-token", ExpiresAt: at(-time.Minute)}
+			replacement := session.Session{UID: "second", IDToken: "new-login", ExpiresAt: at(time.Hour)}
+			if err := store.Save(original); err != nil {
+				t.Fatal(err)
+			}
+			ref := refreshFunc(func(context.Context, string) (sneatauth.Result, error) {
+				if action == "sign out" {
+					if err := store.Clear(); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := store.Save(replacement); err != nil {
+					t.Fatal(err)
+				}
+				return sneatauth.Result{UID: original.UID, IDToken: "renewed", ExpiresIn: time.Hour}, nil
+			})
+			source := New(t.Context(), store, ref, func() time.Time { return now })
+			if token, err := source.Token(); token != nil || !errors.Is(err, session.ErrSessionChanged) {
+				t.Errorf("stale refresh should fail, got %v", err)
+			}
+			saved, err := store.Load()
+			if action == "sign out" {
+				if !errors.Is(err, session.ErrNoSession) {
+					t.Fatalf("ordinary refresh restored a signed-out session: %v", err)
+				}
+			} else if err != nil || saved.UID != replacement.UID || saved.IDToken != replacement.IDToken {
+				t.Fatalf("ordinary refresh replaced the new sign-in: %v", err)
+			}
+		})
 	}
 }
 

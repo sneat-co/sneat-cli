@@ -4,6 +4,9 @@ package tokensrc
 
 import (
 	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sneat-co/sneat-cli/internal/session"
@@ -18,6 +21,55 @@ const refreshSkew = time.Minute
 type SessionStore interface {
 	Load() (session.Session, error)
 	Save(session.Session) error
+}
+
+// ErrAccountChanged means that the connection must be restarted after its
+// sign-in changed or the refreshed credentials did not match.
+var ErrAccountChanged = errors.New("the signed-in account changed")
+
+type accountIdentity struct{ uid, project, issuer string }
+
+type accountStore struct {
+	SessionStore
+	once     sync.Once
+	identity accountIdentity
+	changed  atomic.Bool
+}
+
+// BindAccount limits a connection to the first account used to obtain a token.
+// The store must support conditional writes for the connection to renew tokens.
+func BindAccount(store SessionStore) SessionStore { return &accountStore{SessionStore: store} }
+
+func (s *accountStore) Load() (session.Session, error) {
+	if s.changed.Load() {
+		return session.Session{}, ErrAccountChanged
+	}
+	sess, err := s.SessionStore.Load()
+	if err != nil {
+		return session.Session{}, err
+	}
+	if sess.UID == "" {
+		return session.Session{}, session.ErrNoSession
+	}
+	identity := accountIdentity{uid: sess.UID, project: sess.Project, issuer: sess.Issuer}
+	s.once.Do(func() { s.identity = identity })
+	if identity != s.identity {
+		s.changed.Store(true)
+		return session.Session{}, ErrAccountChanged
+	}
+	return sess, nil
+}
+
+func (s *accountStore) saveRefresh(original, renewed session.Session, uid string) error {
+	if _, ok := s.SessionStore.(session.RefreshStore); !ok {
+		return errors.New("session store does not support safe renewal")
+	}
+	err := session.SaveRefresh(s.SessionStore, original, renewed, uid)
+	if errors.Is(err, session.ErrSessionChanged) {
+		s.changed.Store(true)
+		return ErrAccountChanged
+	}
+	return err
 }
 
 // Refresher exchanges a refresh token for a fresh ID token.
@@ -64,12 +116,18 @@ func (s *Source) TokenContext(ctx context.Context) (*oauth2.Token, error) {
 		if err != nil {
 			return nil, &RefreshError{Err: err}
 		}
+		original := sess
 		sess.IDToken = res.IDToken
 		if res.RefreshToken != "" {
 			sess.RefreshToken = res.RefreshToken
 		}
 		sess.ExpiresAt = s.now().Add(res.ExpiresIn)
-		if err := s.store.Save(sess); err != nil {
+		if bound, ok := s.store.(*accountStore); ok {
+			err = bound.saveRefresh(original, sess, res.UID)
+		} else {
+			err = session.SaveRefresh(s.store, original, sess, res.UID)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
