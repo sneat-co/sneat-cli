@@ -5,8 +5,11 @@ package mcpapp
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -19,11 +22,12 @@ import (
 )
 
 const (
-	Resource     = "https://mcp.sneat.app/mcp"
-	Issuer       = "https://auth.sneat.co/mcp"
-	authOrigin   = "https://auth.sneat.co"
-	metadata     = "https://mcp.sneat.app/.well-known/oauth-protected-resource/mcp"
-	originHeader = "X-Sneat-OAuth-Origin-Secret"
+	maxRequestBytes = 64 << 10
+	Resource        = "https://mcp.sneat.app/mcp"
+	Issuer          = "https://auth.sneat.co/mcp"
+	authOrigin      = "https://auth.sneat.co"
+	metadata        = "https://mcp.sneat.app/.well-known/oauth-protected-resource/mcp"
+	originHeader    = "X-Sneat-OAuth-Origin-Secret"
 )
 
 // Space contains only the fields needed for consent and navigation.
@@ -33,11 +37,23 @@ type Space = mcpserver.Space
 // facades. Invoke only receives internally generated requests. No credential,
 // caller header or caller-selected destination is passed to the product.
 type Config struct {
-	OriginSecret []byte
-	Store        Store
-	Verify       func(context.Context, string) (string, error)
-	Spaces       func(context.Context, string) ([]Space, error)
-	Invoke       func(string, *http.Request) (any, int)
+	// RegisterDebtus receives live per-Space permissions, titles and a key scoped
+	// to this connection. The maps are empty when registering for discovery.
+	// Register only tool names recognized by DebtusToolAccess.
+	RegisterDebtus func(*mcp.Server, string, map[string]string, []byte, map[string]string)
+	OriginSecret   []byte
+	Store          Store
+	Verify         func(context.Context, string) (string, error)
+	Spaces         func(context.Context, string) ([]Space, error)
+	// Space optionally overrides CurrentSpace for the host's keyed membership check.
+	Space func(context.Context, string, string) (Space, error)
+	// SpacesByID reads live membership by key for the requested IDs and returns
+	// only active Space memberships. Return an error if any lookup fails.
+	SpacesByID func(context.Context, string, []string) ([]Space, error)
+	Contacts   *ContactService
+	Calendar   *CalendarService
+	Budget     *BudgetService
+	Invoke     func(string, *http.Request) (any, int)
 }
 
 // Register exposes explicit routes rather than a catch-all on a shared host.
@@ -73,7 +89,7 @@ func (c Config) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	switch path {
 	case "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp":
 		reply(w, 200, map[string]any{"resource": Resource, "resource_name": "Sneat", "authorization_servers": []string{Issuer}, "bearer_methods_supported": []string{"header"}, "scopes_supported": scopes})
@@ -121,32 +137,58 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 		challenge(w, r)
 		return
 	}
-	spaces, err := c.Spaces(r.Context(), grant.Owner)
+	in, err := toolCall(r)
+	if err != nil {
+		status := http.StatusBadRequest
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			status = http.StatusRequestEntityTooLarge
+		}
+		reject(w, status, "invalid_request_body")
+		return
+	}
+	permissions := c.permissions(grant)
+	selected, err := c.selectSpaces(r.Context(), grant.Owner, permissions, in)
 	if err != nil {
 		reject(w, 503, "temporarily_unavailable")
 		return
 	}
-	selected := []Space{}
-	permitted := map[string]string{}
-	for _, space := range spaces {
-		if access := grant.Spaces[space.ID]; access == "read" || access == "write" {
-			space.Access = access
-			selected = append(selected, space)
-			permitted[space.ID] = access
+	transport := &localTransport{owner: grant.Owner, invoke: c.Invoke, spaces: selected, permitted: map[string]string{}}
+	debts, titles := map[string]string{}, map[string]string{}
+	for _, space := range selected {
+		if level := permissions.general[space.ID]; level != "" {
+			transport.permitted[space.ID] = level
+		}
+		if in.Name == "events_list" && space.Calendar == "write" {
+			transport.calendarSpace = space.ID
+		}
+		if DebtusToolAccess(in.Name) != "" && space.Debtus != "" {
+			debts[space.ID] = space.Debtus
+			title := strings.TrimSpace(space.Title)
+			if title == "" {
+				title = space.Type
+			}
+			titles[space.ID] = title
 		}
 	}
-	transport := &localTransport{owner: grant.Owner, invoke: c.Invoke, spaces: selected, permitted: permitted}
-	serveSession(w, r, transport, selected)
+	client := sneatapi.New("https://sneat.invalid/v0/", nil, &http.Client{Transport: transport})
+	server := mcpserver.New(mcpserver.Options{API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected, SignInHelp: "Reconnect Sneat from the assistant's settings."})
+	if len(permissions.debtus) != 0 {
+		// The product gets a write-capable map only for this call's live Space.
+		// Keep discovery available with empty maps and no membership reads.
+		c.RegisterDebtus(server, grant.Owner, debts, c.connectionKey("sneat/debtus/review/1/", id), titles)
+	}
+	c.registerCards(server, grant.Owner, id, permissions, in, selected)
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: maxRequestBytes})
+	h.ServeHTTP(w, r)
+}
+
+func (c Config) connectionKey(purpose, id string) []byte {
+	mac := hmac.New(sha256.New, c.OriginSecret)
+	mac.Write([]byte(purpose + id))
+	return mac.Sum(nil)
 }
 
 const authChallenge = `Bearer resource_metadata="` + metadata + `", scope="sneat:spaces:read sneat:spaces:write offline_access", error="invalid_token", error_description="Connect Sneat to continue"`
-
-func serveSession(w http.ResponseWriter, r *http.Request, transport *localTransport, selected []Space) {
-	client := sneatapi.New("https://sneat.invalid/v0/", nil, &http.Client{Transport: transport})
-	server := mcpserver.New(mcpserver.Options{API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected, SignInHelp: "Reconnect Sneat from the assistant's settings."})
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10})
-	h.ServeHTTP(w, r)
-}
 
 func challenge(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("WWW-Authenticate", authChallenge)
@@ -165,10 +207,11 @@ func challenge(w http.ResponseWriter, r *http.Request) {
 // client. It never dials a network address. Membership is still checked by the
 // product facades when each operation runs.
 type localTransport struct {
-	owner     string
-	invoke    func(string, *http.Request) (any, int)
-	spaces    []Space
-	permitted map[string]string
+	owner         string
+	invoke        func(string, *http.Request) (any, int)
+	spaces        []Space
+	permitted     map[string]string
+	calendarSpace string
 }
 
 func (t *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -197,7 +240,11 @@ func (t *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func (t *localTransport) allowed(r *http.Request) bool {
 	switch r.Method + " " + r.URL.Path {
-	case "GET /v0/listus/lists", "GET /v0/listus/list", "GET /v0/happenings/agenda", "GET /v0/assetus/assets", "GET /v0/assetus/asset":
+	case "GET /v0/happenings/agenda":
+		id := r.URL.Query().Get("spaceID")
+		access := t.permitted[id]
+		return id != "" && (t.calendarSpace == id || access == "read" || access == "write")
+	case "GET /v0/listus/lists", "GET /v0/listus/list", "GET /v0/assetus/assets", "GET /v0/assetus/asset":
 		access := t.permitted[r.URL.Query().Get("spaceID")]
 		return access == "read" || access == "write"
 	case "POST /v0/listus/list_items_create", "POST /v0/listus/list_items_set_is_done", "POST /v0/happenings/create_happening", "POST /v0/assetus/create_asset", "POST /v0/assetus/patch_asset":

@@ -28,3 +28,22 @@ func TestCalendarUI(t *testing.T) {
 		t.Fatal("missing MCP App")
 	}
 }
+
+func TestHostedSpaceProjectionAndEditorResource(t *testing.T) {
+	api := newFakeAPI()
+	api.spaces = []Space{{ID: "one", Type: "family"}, {ID: "two", Type: "family"}}
+	client, _ := connect(t, Options{Hosted: true, API: api, KnownSpaces: []Space{
+		{ID: "one", Type: "family", Access: "none", Calendar: "write"},
+		{ID: "two", Type: "family", Access: "read", Contacts: "write", Budget: "read"},
+	}})
+	out, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "spaces_list", Arguments: map[string]any{}})
+	if err != nil || out.IsError {
+		t.Fatalf("%v %v", out, err)
+	}
+	scope := out.StructuredContent.(map[string]any)
+	if scope["default_space_id"] != "two" {
+		t.Fatal(scope)
+	}
+	m := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "0.0.0"}, nil)
+	RegisterEditor(m)
+}

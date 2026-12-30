@@ -64,7 +64,7 @@ type assetSaveInput struct {
 }
 
 type spacesListOutput struct {
-	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only connected Family Space. Use unless the person requested a specific Space. Permissions still apply."`
+	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only Family Space with general access. For separate tools check their advertised permission. Never switch Spaces when access is missing."`
 	Spaces         []Space `json:"spaces"`
 }
 
@@ -127,7 +127,7 @@ func (s *server) addTools(m *mcp.Server) map[string]bool {
 		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+whichSpace,
 		s.listGet)
 	add(m, s.hosted, names, "list_items_add", "Add items to a list", adds,
-		"Adds items to a list. An item that is already on the list is not added again and keeps its quantity: if it was done, it is opened again, and if it was open, it is named in already_open. The other members of the Space see the items."+forChanges+whichSpace,
+		"Adds items to a list. An existing item is reopened if completed or named in already_open if already open. Reopening a priced item with a supplied quantity can change its quantity, and changing the unit clears its price. Omit quantity and unit to reopen using the stored amount. The other members of the Space see the items."+forChanges+whichSpace,
 		s.listItemsAdd)
 	add(m, s.hosted, names, "list_items_set_done", "Mark list items", changesIdempotent,
 		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
@@ -242,9 +242,21 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 	out.Spaces, err = read(ctx, s, onRecord, s.api.Spaces)
 	out.Spaces, out.DefaultSpaceID = PrioritizeSpaces(out.Spaces)
 	s.rememberSpaces(out.Spaces)
+	var general []Space
 	for i := range out.Spaces {
-		out.Spaces[i].Access = s.access[out.Spaces[i].ID]
+		permissions := s.spaces[out.Spaces[i].ID]
+		out.Spaces[i].Access = permissions.Access
+		out.Spaces[i].Debtus = permissions.Debtus
+		out.Spaces[i].Contacts = permissions.Contacts
+		out.Spaces[i].Calendar = permissions.Calendar
+		out.Spaces[i].Budget = permissions.Budget
+		if permissions.Access == "read" || permissions.Access == "write" {
+			general = append(general, out.Spaces[i])
+		}
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
+	}
+	if s.hosted {
+		_, out.DefaultSpaceID = PrioritizeSpaces(general)
 	}
 	return
 }
@@ -350,7 +362,8 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
 		f.text += " This Space may have no time zone of its own, so give a time_zone."
 	}
-	out.Access = s.access[in.SpaceID]
+	out.Access = s.spaces[in.SpaceID].Access
+	out.HappeningEditor = s.spaces[in.SpaceID].Calendar == "write"
 	for i := range out.Events {
 		out.Events[i].Link = s.link(in.SpaceID, "happening", out.Events[i].ID)
 	}

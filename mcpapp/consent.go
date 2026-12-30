@@ -27,20 +27,28 @@ func consentPage(w http.ResponseWriter) {
 
 // Connection is the safe projection returned to its owner.
 type Connection struct {
-	ID      string            `json:"id"`
-	Client  string            `json:"client"`
-	Expires time.Time         `json:"expires"`
-	Created time.Time         `json:"created"`
-	Spaces  map[string]string `json:"spaces"`
-	Pending bool              `json:"pending"`
-	Revoked bool              `json:"revoked"`
+	Contacts map[string]string `json:"contacts,omitempty"`
+	Calendar map[string]string `json:"calendar,omitempty"`
+	Budget   map[string]string `json:"budget,omitempty"`
+	Debtus   map[string]string `json:"debtus,omitempty"`
+	ID       string            `json:"id"`
+	Client   string            `json:"client"`
+	Expires  time.Time         `json:"expires"`
+	Created  time.Time         `json:"created"`
+	Spaces   map[string]string `json:"spaces"`
+	Pending  bool              `json:"pending"`
+	Revoked  bool              `json:"revoked"`
 }
 
 type request struct {
-	Query  string
-	ID     string
-	Cursor string
-	Spaces map[string]string
+	Contacts map[string]string
+	Calendar map[string]string
+	Budget   map[string]string
+	Debtus   map[string]string
+	Query    string
+	ID       string
+	Cursor   string
+	Spaces   map[string]string
 }
 
 func (c Config) manage(w http.ResponseWriter, r *http.Request) {
@@ -109,27 +117,21 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/mcp/grants" {
 		deny := url.Values{"error": {"access_denied"}, "state": {v.Get("state")}, "iss": {Issuer}}
 		spaces, _ = mcpserver.PrioritizeSpaces(spaces)
-		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline})
+		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline, "debtus": c.RegisterDebtus != nil, "contacts": c.contactsReady(), "calendar": write && c.calendarReady(), "budget": c.budgetReady()})
 		return
 	}
-	if len(in.Spaces) < 1 || len(in.Spaces) > 100 {
-		reject(w, 400, "select_one_to_100_spaces")
-		return
-	}
-	member := map[string]bool{}
-	for _, s := range spaces {
-		member[s.ID] = true
-	}
-	for id, level := range in.Spaces {
-		if !member[id] || (level != "read" && (level != "write" || !write)) {
-			reject(w, 403, "invalid_space_access")
-			return
+	if code := c.validateConsent(spaces, in, write); code != "" {
+		status := http.StatusForbidden
+		if code == "select_one_to_100_spaces" {
+			status = http.StatusBadRequest
 		}
+		reject(w, status, code)
+		return
 	}
 	now := time.Now().UTC()
 	id := rand.Text()
 	code, hash := issue("c", id)
-	g := Grant{Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"), Scope: v.Get("scope"), Resource: Resource, Spaces: in.Spaces, Created: now, Expires: now.Add(30 * 24 * time.Hour), CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge")}
+	g := Grant{Contacts: in.Contacts, Calendar: in.Calendar, Budget: in.Budget, Debtus: in.Debtus, Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"), Scope: v.Get("scope"), Resource: Resource, Spaces: in.Spaces, Created: now, Expires: now.Add(30 * 24 * time.Hour), CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge")}
 	if !offline {
 		g.Expires = now.Add(15 * time.Minute)
 	}
@@ -139,6 +141,45 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	out := url.Values{"code": {code}, "state": {v.Get("state")}, "iss": {Issuer}}
 	reply(w, 200, map[string]string{"redirect": g.Redirect + "?" + out.Encode()})
+}
+
+const maxGrantedSpaces = 100
+
+func (c Config) validateConsent(spaces []Space, in request, write bool) string {
+	members := make(map[string]bool, len(spaces))
+	for _, s := range spaces {
+		members[s.ID] = true
+	}
+	selected := map[string]bool{}
+	for _, capability := range []struct {
+		choices     map[string]string
+		errorCode   string
+		read, write bool
+	}{
+		{in.Spaces, "invalid_space_access", true, write},
+		{in.Debtus, "invalid_debtus_access", c.RegisterDebtus != nil, write && c.RegisterDebtus != nil},
+		{in.Contacts, "invalid_contacts_access", c.contactsReady(), write && c.contactsReady()},
+		{in.Calendar, "invalid_calendar_access", false, write && c.calendarReady()},
+		{in.Budget, "invalid_budget_access", c.budgetReady(), false},
+	} {
+		if len(capability.choices) > maxGrantedSpaces {
+			return "select_one_to_100_spaces"
+		}
+		for id, level := range capability.choices {
+			if !members[id] || !allowsAccess(level, capability.read, capability.write) {
+				return capability.errorCode
+			}
+			selected[id] = true
+		}
+	}
+	if len(selected) == 0 || len(selected) > maxGrantedSpaces {
+		return "select_one_to_100_spaces"
+	}
+	return ""
+}
+
+func allowsAccess(level string, read, write bool) bool {
+	return level == "read" && read || level == "write" && write
 }
 
 var scriptHash = func() string {
