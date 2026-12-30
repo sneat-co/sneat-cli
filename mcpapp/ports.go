@@ -109,7 +109,8 @@ type SavedEventAccess struct {
 	Owner        string
 	SpaceID      string
 	ContactsRead bool
-	// ReviewContactIDs is ephemeral and populated only for a review Load.
+	// ReviewContactIDs is ephemeral and populated only when loading to
+	// verify a review or recheck its eligibility after a receipt miss.
 	// Validate these selected contacts in the existing keyed transaction.
 	ReviewContactIDs []string
 	// SavedConfirmation is populated only for a post-save Load with an

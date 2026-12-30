@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -220,7 +221,8 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 	assertPrivate(review)
 	viewReview := savedCard[savedEventReviewCard](t, review)
 	in := viewReview.Confirmation
-	if f.saves != 0 || !reflect.DeepEqual(viewReview.Names, []string{"Casey Lane"}) || time.Until(in.Review.ExpiresAt) > reviewTTL {
+	if f.saves != 0 || !reflect.DeepEqual(viewReview.Names, []string{"Casey Lane"}) || viewReview.Title != f.view.Title ||
+		viewReview.LocalDate != f.view.LocalStartDate || time.Until(in.Review.ExpiresAt) > reviewTTL {
 		t.Fatal(viewReview)
 	}
 	tampered := in
@@ -298,14 +300,9 @@ func TestSavedEventSetupVisibilityAndReview(t *testing.T) {
 func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 	f := savedFixture(t)
 	without := grantSavedEvent(t, f.c, "write", "", "")
-	if out := createSavedFixtureEvent(t, f, without, false); out.IsError || !strings.Contains(savedCard[savedEventCardInit](t, out).Warning, "Saved event details") || f.sealed != 0 {
+	if out := createSavedFixtureEvent(t, f, without, false); out.IsError || !strings.Contains(savedCard[savedEventCardInit](t, out).Warning, "Calendar: View & edit calendar") || f.sealed != 0 {
 		t.Fatal(out)
 	}
-	f.c.Calendar, _ = mockCalendar(t)
-	if out := createSavedFixtureEvent(t, f, without, false); out.IsError || !strings.Contains(savedCard[savedEventCardInit](t, out).Warning, "Happening editor") || f.sealed != 0 {
-		t.Fatal(out)
-	}
-	f.c.Calendar = nil
 	requestTo(t, f.c, "/mcp/consent", "browser", request{Query: query().Encode(), Spaces: map[string]string{"one": "read"}, Calendar: map[string]string{"one": "write"}}, 403)
 	if p := f.c.permissions(Grant{Scope: readScope + " " + writeScope, Spaces: map[string]string{"one": "read"}, Calendar: map[string]string{"one": "write"}}); len(p.savedEvents) != 0 {
 		t.Fatal("an existing read-only grant acquired setup access")
@@ -397,6 +394,142 @@ func TestSavedEventSetupPermissionsAndExpiry(t *testing.T) {
 	}
 	if err = f.c.recheckSavedEventGrant(t.Context(), nil, id, bearer, grant, "one", false); !errors.Is(err, errAccess) {
 		t.Fatal("revoked grant was accepted")
+	}
+}
+
+func TestCalendarConsentAcrossCapabilityChanges(t *testing.T) {
+	f := savedFixture(t)
+	general := grantSavedEvent(t, f.c, "write", "", "")
+	calendar := grantSavedEvent(t, f.c, "write", "write", "read")
+	id, _ := splitToken(calendar, "a")
+	readGrant := func() Grant {
+		t.Helper()
+		grant, err := f.c.Store.Get(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return grant
+	}
+	before := readGrant()
+	for _, generic := range []bool{false, true, false} {
+		f.c.Calendar = nil
+		if generic {
+			f.c.Calendar, _ = mockCalendar(t)
+		}
+		for _, access := range []string{general, calendar} {
+			got := requestTo(t, f.c, "/mcp", access, listTools, 200)
+			if strings.Contains(got, `"name":"`+toolHappeningOpen+`"`) != (generic && access == calendar) ||
+				strings.Contains(got, `"name":"`+toolSavedEventOpen+`"`) != (access == calendar) {
+				t.Fatal("tool capabilities do not follow the existing Calendar authorization")
+			}
+		}
+		if after := readGrant(); !reflect.DeepEqual(before, after) || after.Calendar["one"] != "write" {
+			t.Fatal("the capability change mutated consent")
+		}
+	}
+}
+
+func TestSavedEventParticipantSelectionLimit(t *testing.T) {
+	f := savedFixture(t)
+	access := grantSavedEvent(t, f.c, "write", "write", "read")
+	init := savedCard[savedEventCardInit](t, createSavedFixtureEvent(t, f, access, false))
+	key := SavedEventKey{SpaceID: "one", EventID: "event", CreateToken: init.Token}
+	f.view.Participants = nil
+	var ids []string
+	for i := 1; i <= 51; i++ {
+		id := fmt.Sprintf("member-%02d", i)
+		ids = append(ids, id)
+		f.view.Participants = append(f.view.Participants, SavedEventParticipant{ContactID: id, DisplayName: id})
+	}
+	change := SavedEventChange{SavedEventKey: key, Review: f.view.Review, RequestID: testSetupID, ContactIDs: ids}
+	before := f.loads
+	if out := callCard(t, f.c, access, toolSavedEventReview, change); !out.IsError || f.loads != before {
+		t.Fatal("oversized selection reached directory verification", out)
+	}
+	change.ContactIDs = ids[:50]
+	review := savedCard[savedEventReviewCard](t, callCard(t, f.c, access, toolSavedEventReview, change))
+	if len(review.Confirmation.ContactIDs) != 50 || len(review.Names) != 50 {
+		t.Fatal(review)
+	}
+	if outcome := savedCard[map[string]bool](t, callCard(t, f.c, access, toolSavedEventSave, review.Confirmation)); !outcome["applied"] || len(f.last.ContactIDs) != 50 {
+		t.Fatal(outcome)
+	}
+}
+
+func TestSavedEventRetryUsesReceiptAndCurrentEligibility(t *testing.T) {
+	base := SavedEventReview{Version: 3, StateFingerprint: "state", ExpiresAt: time.Now().Add(time.Minute)}
+	change := SavedEventChange{
+		SavedEventKey: SavedEventKey{SpaceID: "one", EventID: "event", CreateToken: "signed-create"},
+		Review:        base, RequestID: testSetupID, ContactIDs: []string{"north"},
+		ExpectedCost: &SavedEventExpectedCost{AmountMinor: 2105, Currency: "EUR"},
+	}
+	view := SavedEventView{Review: base, CanAddExpectedCost: true,
+		Participants: []SavedEventParticipant{{ContactID: "north", DisplayName: "Casey Lane"}},
+	}
+	tests := []struct {
+		name          string
+		loadErr       error
+		changed       bool
+		race, lastErr bool
+		want          string
+		receipts      int
+	}{
+		{name: "unchanged", want: "can_retry", receipts: 1},
+		{name: "different fingerprint", changed: true, want: "stale", receipts: 2},
+		{name: "member merged", loadErr: ErrSavedEventMemberStale, want: "member_stale", receipts: 2},
+		{name: "original schedule changed", loadErr: ErrEditStale, want: "stale", receipts: 2},
+		{name: "save finishes during the lookup", changed: true, race: true, want: "applied", receipts: 2},
+		{name: "lookup failure keeps result unknown", loadErr: errors.New("synthetic failure"), want: "error", receipts: 1},
+		{name: "second receipt failure keeps result unknown", changed: true, lastErr: true, want: "error", receipts: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loads, receipts := 0, 0
+			service := &SavedEventService{
+				Result: func(_ context.Context, access SavedEventAccess, request SavedEventChange) (bool, error) {
+					receipts++
+					if err := access.VerifyConfirmation(request); err != nil {
+						t.Fatal(err)
+					}
+					if receipts == 2 && tt.lastErr {
+						return false, errors.New("synthetic receipt error")
+					}
+					return receipts == 2 && tt.race, nil
+				},
+				Load: func(_ context.Context, access SavedEventAccess, key SavedEventKey) (SavedEventView, error) {
+					loads++
+					if access.SavedConfirmation != nil || !reflect.DeepEqual(access.ReviewContactIDs, change.ContactIDs) || access.VerifyCreateToken(key.CreateToken) != nil {
+						t.Fatal("retry eligibility did not use only the selected contacts and create proof")
+					}
+					current := view
+					if tt.changed {
+						current.Review.StateFingerprint = "renamed"
+						current.Title = "Renamed event"
+					}
+					return current, tt.loadErr
+				},
+			}
+			out, err := checkSavedEventResult(t.Context(), service, SavedEventAccess{ContactsRead: true}, change, base.ExpiresAt)
+			if loads != 1 || receipts != tt.receipts {
+				t.Fatalf("got %d keyed rechecks and %d receipts", loads, receipts)
+			}
+			if tt.want == "error" {
+				if !errors.Is(err, errLoad) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			flags := savedCard[map[string]any](t, out)
+			if flags[tt.want] != true || (tt.want != "can_retry" && flags["can_retry"] == true) {
+				t.Fatal(flags)
+			}
+			if tt.changed && tt.want == "stale" && flags["view"].(map[string]any)["title"] != "Renamed event" {
+				t.Fatal(flags)
+			}
+		})
 	}
 }
 

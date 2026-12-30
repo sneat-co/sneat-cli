@@ -1,3 +1,5 @@
+const maxSavedEventPeople = 50;
+
 function setupFor(event, space = args.space_id) {
   return savedEventSetups.get(JSON.stringify([space, event?.event_id]));
 }
@@ -7,7 +9,7 @@ function beginSavedEventSetup(result, event) {
     space = init?.space_id || args.space_id;
   if (!event?.event_id || !space || !init || (args.space_id && args.space_id !== space)) return;
   const previous = setupFor(event, space);
-  if (previous && previous.key.create_token === init.create_token) return;
+  if (previous && (!init.create_token || previous.key.create_token === init.create_token)) return;
   const state = {
     key: { event_id: event.event_id, space_id: space, create_token: init.create_token },
     mode: "loading", selected: new Set(), amount: "", currency: "", note: "",
@@ -43,6 +45,7 @@ function refreshSavedEventSetup(state, target) {
   const section = root.querySelector(".saved-event-setup");
   if (!section) return;
   const hadFocus = section.contains(document.activeElement);
+  updateEventHeading(root.querySelector(".detail"), picked, state);
   updateSavedEventSetup(section, state);
   if (target || (hadFocus && !section.contains(document.activeElement)))
     (section.querySelector(target || "h2") || section.querySelector("h2")).focus({ preventScroll: true });
@@ -53,7 +56,9 @@ function applySavedEventView(state, view, mode) {
   state.view = view;
   const eligible = new Set((view.participants || []).filter((p) => !p.already_participating).map((p) => p.contact_id));
   state.selected = new Set([...state.selected].filter((id) => eligible.has(id)));
-  if (!view.can_add_expected_cost || view.series) {
+  const costUnavailable = !canAddSetupCost(view),
+    costCleared = mode === "edit" && costUnavailable && (state.amount.trim() || state.currency);
+  if (costUnavailable) {
     state.amount = "";
     state.currency = "";
   }
@@ -61,7 +66,8 @@ function applySavedEventView(state, view, mode) {
   state.canReload = false;
   state.originalView = false;
   state.invalid = "";
-  state.note = "";
+  state.memberStale = false;
+  state.note = costCleared ? "An expected cost can no longer be added here. Open the event in Sneat to check it." : "";
 }
 
 async function loadSavedEventSetup(state, mode = "edit") {
@@ -73,12 +79,9 @@ async function loadSavedEventSetup(state, mode = "edit") {
     const request = mode === "done" ? { ...state.key, saved_confirmation: state.appliedConfirmation } : state.key;
     const view = await setupCall("open", request);
     if (!setupIsCurrent(state)) return;
-    const note = state.note;
     applySavedEventView(state, view, mode);
-    if (mode === "uncertain") state.note = note;
   } catch {
     if (mode === "edit") state.mode = "unavailable";
-    if (mode === "uncertain") state.note = "Details could not be reloaded. Their save is still unconfirmed. Your event is saved.";
   } finally {
     state.pending = false;
     refreshSavedEventSetup(state);
@@ -144,20 +147,35 @@ function editingSetup(state, field, target, update) {
 }
 
 function savedEventForm(fields, actions, state) {
-  const people = state.view.participants || [];
-  let review;
-  const update = () => { review.disabled = !state.selected.size && !state.amount.trim() && !state.currency; };
+  const people = state.view.participants || [], choices = [];
+  let review, reload;
+  const update = () => {
+    for (const input of choices) input.disabled = !input.checked && state.selected.size >= maxSavedEventPeople;
+    review.disabled = !state.selected.size && !state.amount.trim() && !state.currency;
+  };
   if (people.length) {
     const group = el("fieldset", "setup-people");
     group.append(el("legend", "", "Suggested family members"));
+    if (people.filter((p) => !p.already_participating).length > maxSavedEventPeople)
+      group.append(el("p", "hint", "Choose up to 50 at a time."));
     for (const p of people) {
       const input = el("input");
       input.type = "checkbox";
       input.checked = Boolean(p.already_participating) || state.selected.has(p.contact_id);
       input.disabled = Boolean(p.already_participating);
+      if (!input.disabled) choices.push(input);
       input.onchange = () => {
+        if (input.checked && !state.selected.has(p.contact_id) && state.selected.size >= maxSavedEventPeople)
+          input.checked = false;
         if (input.checked) state.selected.add(p.contact_id);
         else state.selected.delete(p.contact_id);
+        if (state.memberStale) {
+          state.memberStale = false;
+          state.note = "";
+          reload?.classList.remove("primary");
+          review.classList.add("primary");
+          fields.closest(".saved-event-setup").querySelector("[role=status]").textContent = "";
+        }
         update();
       };
       const label = el("label", "setup-person"), name = el("span", "", p.display_name);
@@ -196,7 +214,10 @@ function savedEventForm(fields, actions, state) {
     pair.append(settingField("Total amount", amount), settingField("Currency", currency));
     fields.append(pair);
   }
-  if (state.canReload || state.originalView) actions.append(btn("Reload details", () => loadSavedEventSetup(state)));
+  if (state.canReload || state.originalView) {
+    reload = btn("Reload details", () => loadSavedEventSetup(state), state.memberStale ? "primary" : "");
+    actions.append(reload);
+  }
   if (!hasSetupOptions(state.view)) {
     if (!state.view.contacts_required && !people.length && !state.view.estimate)
       fields.append(el("p", "note", "There are no optional details to add to this saved event."));
@@ -208,7 +229,7 @@ function savedEventForm(fields, actions, state) {
     state.note = "";
     refreshSavedEventSetup(state);
   }));
-  review = btn("Review details", () => reviewSavedEventSetup(state), "primary");
+  review = btn("Review details", () => reviewSavedEventSetup(state), state.memberStale ? "" : "primary");
   actions.append(review);
   update();
 }
@@ -274,7 +295,6 @@ function updateSavedEventSetup(section, state) {
     }), btn("Save details", () => saveSavedEventSetup(state), "primary"));
   } else if (state.mode === "uncertain") {
     actions.append(btn("Check save", () => checkSavedEventSetup(state)),
-      btn("Reload details", () => loadSavedEventSetup(state, "uncertain")),
       btn("Close details", () => { state.mode = "paused"; refreshSavedEventSetup(state); }));
     if (state.canRetry)
       actions.append(btn("Retry save", () => saveSavedEventSetup(state), "primary"));
@@ -311,6 +331,7 @@ async function reviewSavedEventSetup(state) {
   if (!setupIsCurrent(state) || state.pending) return;
   let cost;
   state.invalid = "";
+  state.memberStale = false;
   try {
     cost = setupCost(state);
   } catch (error) {
@@ -330,6 +351,10 @@ async function reviewSavedEventSetup(state) {
     } else {
       state.review = review;
       state.mode = review.stale ? "stale" : "review";
+      if (!review.stale) {
+        state.view.title = review.title ?? state.view.title;
+        state.view.local_start_date = review.local_start_date ?? state.view.local_start_date;
+      }
       state.note = "";
     }
   } catch {
@@ -344,7 +369,8 @@ async function reviewSavedEventSetup(state) {
 function showStaleSetupMember(state) {
   state.mode = "edit";
   state.canReload = true;
-  state.note = "A selected family member is no longer eligible. Reload the details or change your selection.";
+  state.memberStale = true;
+  state.note = "A selected family member is no longer eligible. Reload details to refresh the list or change your selection.";
 }
 
 async function saveSavedEventSetup(state) {
@@ -372,6 +398,9 @@ async function finishSavedEventSetup(state, operation) {
       if (setupIsCurrent(state)) showContext({ event_id: state.key.event_id, status: "saved" });
     } else if (result.member_stale) {
       showStaleSetupMember(state);
+    } else if (result.stale && result.view) {
+      applySavedEventView(state, result.view, "edit");
+      state.note ||= "The event or eligible participants changed. Review the current options before saving.";
     } else if (result.stale || result.expired) {
       state.mode = "stale";
       state.note = result.expired ? "This review expired. Reload the options and review them again." : "";

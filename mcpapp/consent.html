@@ -261,8 +261,8 @@
         detail: "Read shares balances, names and transfer history including notes. Recording loans and repayments requires your confirmation." },
       { key: "contacts", label: "Contacts", read: "Read names", write: "Read & edit",
         detail: "Enable separately in each Space to show contact names. Edit access can update first names, last names and nicknames." },
-      { key: "calendar", label: "Happening editor", write: "View & edit happenings",
-        detail: "Shares this Space’s agenda and happening details, including descriptions, even without general access. Edit access lets the connected assistant update supported happenings." },
+      { key: "calendar", label: "Calendar", write: "View & edit calendar",
+        detail: "Allows the assistant to view this Space’s agenda and happening details, including descriptions, and to edit its happenings where the connection supports those features." },
       { key: "budget", label: "Budget", read: "Read summaries",
         detail: "Shares monthly expected and confirmed amounts by activity." },
     ];
@@ -275,10 +275,9 @@
       const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key] ||
         (key === "calendar" && setupOnly)).map((item) => {
         if (item.key !== "calendar" || !data.saved_event_setup) return item;
-        const detail = "On eligible saved Family events, add participants with Contacts read and an expected cost. General read & write access is required.";
-        return setupOnly
-          ? { ...item, label: "Saved event details", write: "Add event details", detail }
-          : { ...item, detail: item.detail + " " + detail };
+        const setup = "Add participants with Contacts read and an expected cost on eligible saved Family events. Setup requires General access: Read & write.";
+        const current = setupOnly ? "This connection currently supports saved event setup only. " : "This connection supports the happening editor and saved event setup. ";
+        return { ...item, detail: item.detail + " " + current + setup };
       });
       const general = new Map(Object.entries(data.suggested_general_access || {}));
       const choices = new Map(enabled.map(({ key }) => [key, key === "spaces" ? general : new Map()]));
@@ -316,7 +315,7 @@
         group.setAttribute("aria-label", label + " for " + name(space));
         let setupHelp;
         if (setupOnly && key === "calendar") {
-          setupHelp = node("p", group, "Requires General access: Read & write.");
+          setupHelp = node("p", group, "This connection currently supports saved event setup only. Requires General access: Read & write.");
           setupHelp.id = "saved-event-requirement-" + space.space_id;
         }
         const segments = node("div", group);

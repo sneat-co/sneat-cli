@@ -697,6 +697,20 @@
       }
       /* calendarCompose */
       /* calendarSavedEvent */
+      function updateEventHeading(box, event, setup) {
+        const current = setup?.mode === "review" ? setup.review : setup?.view;
+        const local = current?.local_start_date;
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(local) && !Number.isNaN(Date.parse(local)) ? local : event.start;
+        const stamp = box.querySelector(".stamp");
+        stamp.replaceChildren(
+          fmt(day, { month: "short" }),
+          el("b", "", String(utc(day).getUTCDate())),
+          weekday(day),
+        );
+        box.querySelector("h1").textContent = (current?.title ?? event.title) || "Untitled event";
+        box.querySelector(".event-when").textContent =
+          fmt(day, { day: "numeric", month: "long", year: "numeric" }) + " · " + when(event);
+      }
       function detail() {
         const e = picked,
           head = el("header"),
@@ -715,21 +729,11 @@
           ),
         );
         const box = el("section", "detail"),
-          stamp = el("div", "stamp", fmt(e.start, { month: "short" })),
+          stamp = el("div", "stamp"),
           info = el("div", "grow");
-        stamp.append(
-          el("b", "", String(utc(e.start).getUTCDate())),
-          weekday(e.start),
-        );
         info.append(
-          el("h1", "", e.title || "Untitled event"),
-          el(
-            "p",
-            "",
-            fmt(e.start, { day: "numeric", month: "long", year: "numeric" }) +
-              " · " +
-              when(e),
-          ),
+          el("h1"),
+          el("p", "event-when"),
           el("small", "", zone()),
         );
         if (e.repeats_weekly_on?.length)
@@ -744,6 +748,7 @@
         else if (e.repeats)
           info.append(el("p", "note", "Part of a repeating event"));
         box.append(stamp, info);
+        updateEventHeading(box, e, setup);
         root.append(head, box);
         if (setup) root.append(renderSavedEventSetup(setup));
         const foot = el("footer");
@@ -945,7 +950,8 @@
         }
         const existing = setupFor(picked), setupInit = result._meta?.sneat_saved_event;
         if (!result.isError && existing && result.structuredContent?.event_id === existing.key.event_id &&
-            setupInit?.create_token === existing.key.create_token) return;
+            !result.structuredContent.removed_since && (!setupInit?.space_id || setupInit.space_id === existing.key.space_id) &&
+            (!setupInit?.create_token || setupInit.create_token === existing.key.create_token)) return;
         page = result.structuredContent;
         agendaNeedsRefresh = false;
         message = "";

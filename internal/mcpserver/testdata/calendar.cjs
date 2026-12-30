@@ -777,7 +777,9 @@ async function savedSetup(browser, width, fromWidget) {
   await click("Skip");
   await f.getByText("Saved to Sneat").waitFor();
   await click("Add event details");
-  await privateReply((await call("saved_event_setup_open", ++openCount)).id, view);
+  const renamed = { ...view, title: "Swimming lesson with Coach" };
+  await privateReply((await call("saved_event_setup_open", ++openCount)).id, renamed);
+  await f.getByRole("heading", { name: renamed.title, exact: true }).waitFor();
   await f.getByRole("checkbox", { name: "Casey Lane" }).check();
   await f.getByLabel("Total amount").fill("19,95");
   await click("Review details");
@@ -805,8 +807,10 @@ async function savedSetup(browser, width, fromWidget) {
   assert.deepEqual(review.params.arguments.contact_ids, ["one"]);
   assert.deepEqual(review.params.arguments.expected_cost, { amount_minor: 1995, currency: "EUR" });
   const signed = { ...review.params.arguments, proof: "synthetic-proof" };
-  await privateReply(review.id, { confirmation: signed, names: ["Casey Lane"] });
+  await privateReply(review.id, { confirmation: signed, names: ["Casey Lane"], title: renamed.title, local_start_date: renamed.local_start_date });
   await f.getByText("EUR 19.95", { exact: true }).waitFor();
+  await f.getByRole("heading", { name: renamed.title, exact: true }).waitFor();
+  assert.match(await f.locator(".event-when").innerText(), /^3 January 2027/);
   assert(await focusHeading());
   await shot("setup-review");
   assert.equal(await page.evaluate(() => sent.some((m) => m.params?.name === "saved_event_setup_save")), false);
@@ -822,10 +826,11 @@ async function savedSetup(browser, width, fromWidget) {
     assert.equal(await f.getByRole("button", { name: "Check save" }).count(), 0);
     assert.equal(await f.getByLabel("Total amount").inputValue(), "19,95");
     await f.getByRole("checkbox", { name: "Casey Lane" }).uncheck();
+    assert.equal(await f.getByText(/selected family member is no longer eligible/i).count(), 0);
     await click("Review details");
     const costOnly = await call("saved_event_setup_review", 3);
     assert.deepEqual(costOnly.params.arguments.contact_ids, []);
-    await privateReply(costOnly.id, { confirmation: { ...costOnly.params.arguments, proof: "cost-only-proof" } });
+    await privateReply(costOnly.id, { confirmation: { ...costOnly.params.arguments, proof: "cost-only-proof" }, title: renamed.title, local_start_date: renamed.local_start_date });
     await click("Save details");
     save = await call("saved_event_setup_save", ++saveCount);
   }
@@ -834,6 +839,8 @@ async function savedSetup(browser, width, fromWidget) {
   assert(await focusHeading());
   await f.getByText("Saved to Sneat").waitFor();
   assert.equal(await f.getByRole("button", { name: "Retry save" }).count(), 0);
+  assert.equal(await f.getByRole("button", { name: "Reload details" }).count(), 0);
+  await page.evaluate((event) => show(event, { sneat_saved_event: { space_id: "sample", warning: "Setup unavailable on replay" } }), event);
   await click("‹ Week");
   await f.getByText(/The optional details save is unconfirmed/i).waitFor();
   await click("Leave details");
@@ -845,10 +852,24 @@ async function savedSetup(browser, width, fromWidget) {
   await click("Check save");
   const check = await call("saved_event_setup_result");
   assert.deepEqual(check.params.arguments, save.params.arguments);
-  await privateReply(check.id, { applied: false, can_retry: true });
-  await click("Retry save");
+  if (fromWidget) {
+    const updated = { ...renamed, review: { ...renamed.review, state_fingerprint: "updated-after-receipt-miss" } };
+    await privateReply(check.id, { stale: true, view: updated });
+    await f.getByText(/eligible participants changed/i).waitFor();
+    assert.equal(await f.getByRole("button", { name: "Retry save" }).count(), 0);
+    assert.equal(await f.getByLabel("Total amount").inputValue(), "19,95");
+    await click("Review details");
+    const latestReview = await call("saved_event_setup_review", 4);
+    assert.equal(latestReview.params.arguments.review.state_fingerprint, updated.review.state_fingerprint);
+    assert.notEqual(latestReview.params.arguments.request_id, save.params.arguments.request_id);
+    await privateReply(latestReview.id, { confirmation: { ...latestReview.params.arguments, proof: "current-review" }, title: updated.title, local_start_date: updated.local_start_date });
+    await click("Save details");
+  } else {
+    await privateReply(check.id, { applied: false, can_retry: true });
+    await click("Retry save");
+  }
   const retry = await call("saved_event_setup_save", ++saveCount);
-  assert.deepEqual(retry.params.arguments, save.params.arguments);
+  if (!fromWidget) assert.deepEqual(retry.params.arguments, save.params.arguments);
   await privateReply(retry.id, { applied: true });
   const estimate = await call("saved_event_setup_open", ++openCount);
   assert.deepEqual(estimate.params.arguments.saved_confirmation, retry.params.arguments);
@@ -878,16 +899,19 @@ async function savedSetup(browser, width, fromWidget) {
     await remount.page.evaluate(({ event, meta }) => show(event, meta), { event, meta });
     await remount.f.getByText(/suggestions from when the event was created/i).waitFor();
     assert.equal(await remount.page.evaluate(() => sent.filter((m) => m.params?.name === "saved_event_setup_open").length), 0);
+    await remount.f.getByLabel("Total amount").fill("12,00");
     await remount.click("Reload details");
     await remount.page.waitForFunction(() => sent.some((m) => m.params?.name === "saved_event_setup_open"));
     await remount.page.evaluate((view) => {
       const request = sent.find((m) => m.params?.name === "saved_event_setup_open");
       const current = { ...view, can_add_expected_cost: false, participants: view.participants.map((p) => ({ ...p, already_participating: true })) };
       reply(request.id, { result: { _meta: { sneat_saved_event: current } } });
-    }, view);
+    }, renamed);
     await remount.f.getByRole("checkbox", { name: "Casey Lane Already participating", exact: true }).waitFor();
     assert(await remount.f.getByRole("checkbox", { name: "Casey Lane Already participating", exact: true }).isDisabled());
     assert.equal(await remount.f.getByLabel("Total amount").count(), 0);
+    await remount.f.getByText(/An expected cost can no longer be added here/i).waitFor();
+    await remount.f.getByRole("heading", { name: renamed.title, exact: true }).waitFor();
     assert.deepEqual(remount.errors, []);
     await remount.page.close();
   }
@@ -899,6 +923,32 @@ async function oldSavedEventHost(browser) {
   await f.getByText("Saved to Sneat").waitFor();
   await f.getByText(/optional details are unavailable in this chat/i).waitFor();
   assert.equal(await page.evaluate(() => sent.some((m) => m.params?.name?.startsWith("saved_event_setup_"))), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function savedEventSelectionLimit(browser) {
+  const { page, f, errors } = await mount(browser, 320, "light");
+  await page.evaluate((sample) => {
+    const participants = Array.from({ length: 51 }, (_, n) => ({ contact_id: "m" + n, display_name: "Member " + (n + 1) }));
+    show({ ...sample, time_zone: "Europe/Dublin" }, {
+      sneat_saved_event: { create_token: "synthetic-token", view: { participants } },
+    });
+  }, sample);
+  await f.getByText("Choose up to 50 at a time.").waitFor();
+  const boxes = f.getByRole("checkbox");
+  await f.locator(".setup-people").evaluate((group) => {
+    const members = [...group.querySelectorAll("input")];
+    for (const input of members.slice(0, 50)) {
+      input.checked = true;
+      input.dispatchEvent(new Event("change"));
+    }
+  });
+  assert(await boxes.last().isDisabled());
+  await boxes.first().uncheck();
+  assert(await boxes.last().isEnabled());
+  await boxes.last().check();
+  assert(await boxes.first().isDisabled());
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -932,6 +982,7 @@ async function oldSavedEventHost(browser) {
     await savedSetup(browser, 320, false);
     await savedSetup(browser, 768, true);
     await oldSavedEventHost(browser);
+    await savedEventSelectionLimit(browser);
     console.log("Saved event setup passed for text, widget, and older hosts");
   } finally {
     await browser.close();

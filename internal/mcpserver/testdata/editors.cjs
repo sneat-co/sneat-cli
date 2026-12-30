@@ -323,8 +323,8 @@ async function testCalendar(browser, width) {
 
 async function testConsent(browser, width) {
   const setupOnly = width === 320,
-    calendarLabel = setupOnly ? "Saved event details" : "Happening editor",
-    calendarAccess = setupOnly ? "Add event details" : "View & edit happenings";
+    calendarLabel = "Calendar",
+    calendarAccess = "View & edit calendar";
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const signIn = src("../../mcpapp/signin/sign-in.js");
   const hash = (script) => "sha256-" + createHash("sha256").update(script).digest("base64");
@@ -477,8 +477,9 @@ async function testConsent(browser, width) {
   await page.emulateMedia({ forcedColors: "none" });
   assert.equal(await page.getByText("Other Spaces (41)").evaluate((summary) => summary.parentElement.open), false);
   await page.getByText("What access includes", { exact: true }).click(timeout);
-  await wait(page.getByText(/add participants with Contacts read and an expected cost/));
-  if (!setupOnly) await wait(page.getByText(/agenda and happening details, including descriptions, even without general access/));
+  await wait(page.getByText(/add participants with Contacts read and an expected cost/i));
+  await wait(page.getByText(/view this Space’s agenda and happening details, including descriptions, and to edit its happenings/));
+  if (!setupOnly) await wait(page.getByText(/supports the happening editor and saved event setup/));
   await radio("Contacts", "No access").press("ArrowRight");
   assert.equal(await radio("Contacts", "Read names").isChecked(), true);
   await active(radio("Contacts", "Read names"));
@@ -488,6 +489,7 @@ async function testConsent(browser, width) {
     assert.equal(await radio(calendarLabel, calendarAccess, "Personal · Self").count(), 0);
     await radio("General access", "Read only").check(timeout);
     assert(await radio(calendarLabel, calendarAccess).isDisabled());
+    await wait(page.getByText("This connection currently supports saved event setup only. Requires General access: Read & write.", { exact: true }));
     await radio("General access", "Read & write").check(timeout);
   }
   for (const [name, access] of [["Debtus", "Read & record"], [calendarLabel, calendarAccess], ["Budget", "Read summaries"]]) {
@@ -541,7 +543,7 @@ async function testConsent(browser, width) {
   await button("Retry loading access settings").click(timeout);
   await wait(page.getByText("person@example.invalid"));
   for (const label of ["Default Space · Personal · Self", "Debtus · Read & record", "Contacts · Read & edit",
-    "Happening editor · View & edit happenings", "Budget · Read summaries"]) {
+    "Calendar · View & edit calendar", "Budget · Read summaries"]) {
     await wait(page.getByText(new RegExp(label)));
   }
   await noOverflow(page.locator("html"));

@@ -22,6 +22,7 @@ const (
 	toolSavedEventResult = "saved_event_setup_result"
 	savedEventMeta       = "sneat_saved_event"
 	maxExpectedMinor     = 9_007_199_254_740_991
+	maxSavedEventPeople  = 50
 	initialSetupTimeout  = 1500 * time.Millisecond
 )
 
@@ -40,6 +41,8 @@ type savedEventOpenInput struct {
 type savedEventReviewCard struct {
 	Confirmation savedEventConfirmation `json:"confirmation"`
 	Names        []string               `json:"names,omitempty"`
+	Title        string                 `json:"title"`
+	LocalDate    string                 `json:"local_start_date"`
 }
 
 func (c Config) registerSavedEventCards(m *mcp.Server, transport *localTransport, grantID, bearer string, grant Grant, permissions grantedAccess, in requestedTool, selected []Space) {
@@ -125,11 +128,7 @@ func (c Config) savedEventCreateMetadata(session cardSession, access SavedEventA
 func (c Config) prepareSavedEventCard(ctx context.Context, session cardSession, access SavedEventAccess, eventID, operation string, original json.RawMessage, allowed bool) savedEventCardInit {
 	init := savedEventCardInit{SpaceID: access.SpaceID}
 	if !allowed {
-		permission := "Saved event details"
-		if c.calendarReady() {
-			permission = "Happening editor"
-		}
-		init.Warning = "Reconnect Sneat App from your assistant’s settings and enable " + permission + " for this Family Space, or open the saved event in Sneat."
+		init.Warning = "Reconnect Sneat App from your assistant’s settings and enable Calendar: View & edit calendar for this Family Space, or open the saved event in Sneat."
 		return init
 	}
 	token, err := c.SavedEvents.SealCreate(ctx, access.Owner, access.SpaceID, operation, original)
@@ -231,8 +230,7 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 		if len(slices.Compact(slices.Clone(change.ContactIDs))) != len(change.ContactIDs) {
 			return nil, errPreview
 		}
-		reviewAccess := access.withCreateToken(trusted.CreateToken)
-		reviewAccess.ReviewContactIDs = slices.Clone(change.ContactIDs)
+		reviewAccess := access.withReviewContacts(trusted.CreateToken, change.ContactIDs)
 		view, err := service.Load(ctx, reviewAccess, trusted)
 		if errors.Is(err, ErrSavedEventMemberStale) {
 			return savedEventMemberStaleResult(), nil
@@ -256,7 +254,9 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 			change.Review.ExpiresAt = limit
 		}
 		confirmation := savedEventConfirmation{SavedEventChange: change, Proof: session.sign(toolSavedEventSave, change, now)}
-		return savedEventResult("Review the optional changes in the card before saving.", savedEventReviewCard{Confirmation: confirmation, Names: names}), nil
+		return savedEventResult("Review the optional changes in the card before saving.", savedEventReviewCard{
+			Confirmation: confirmation, Names: names, Title: view.Title, LocalDate: view.LocalStartDate,
+		}), nil
 	})
 	addSavedEventTool(m, toolSavedEventSave, "Save reviewed event setup", true, func(ctx context.Context, in savedEventConfirmation) (*mcp.CallToolResult, error) {
 		trusted, allowed := savedEventKey(session, access, in.SavedEventKey, in.ContactIDs)
@@ -293,13 +293,52 @@ func registerSavedEventTools(m *mcp.Server, session cardSession, access SavedEve
 			return nil, errReview
 		}
 		in.SavedEventKey = trusted
-		applied, err := service.Result(ctx, access.withConfirmation(in.SavedEventChange), in.SavedEventChange)
-		if err != nil {
-			return nil, errLoad
-		}
-		now := time.Now()
-		return savedEventResult("Event setup result checked.", map[string]bool{"applied": applied, "can_retry": !applied && now.Before(until) && now.Before(in.Review.ExpiresAt)}), nil
+		return checkSavedEventResult(ctx, service, access, in.SavedEventChange, until)
 	})
+}
+
+func checkSavedEventResult(ctx context.Context, service *SavedEventService, access SavedEventAccess, change SavedEventChange, until time.Time) (*mcp.CallToolResult, error) {
+	confirmedAccess := access.withConfirmation(change)
+	currentReceipt := func() (bool, error) { return service.Result(ctx, confirmedAccess, change) }
+	checked := func(applied, canRetry bool) *mcp.CallToolResult {
+		return savedEventResult("Event setup result checked.", map[string]bool{"applied": applied, "can_retry": canRetry})
+	}
+	valid := func() bool {
+		now := time.Now()
+		return now.Before(until) && now.Before(change.Review.ExpiresAt)
+	}
+	if applied, err := currentReceipt(); err != nil {
+		return nil, errLoad
+	} else if applied || !valid() {
+		return checked(applied, false), nil
+	}
+	view, err := service.Load(ctx, access.withReviewContacts(change.CreateToken, change.ContactIDs), change.SavedEventKey)
+	memberStale := errors.Is(err, ErrSavedEventMemberStale)
+	eventStale := errors.Is(err, ErrEditStale)
+	if err != nil && !memberStale && !eventStale {
+		return nil, errLoad
+	}
+	_, peopleOK := savedEventNames(change.ContactIDs, view.Participants)
+	same := sameSavedEventReview(change.Review, view.Review) &&
+		(change.ExpectedCost == nil || (view.CanAddExpectedCost && !view.Series))
+	if !memberStale && !eventStale && peopleOK && same {
+		return checked(false, valid()), nil
+	}
+	// The prior Save can finish between the receipt miss and the keyed read.
+	if applied, err := currentReceipt(); err != nil {
+		return nil, errLoad
+	} else if applied {
+		return checked(true, false), nil
+	}
+	if memberStale {
+		return savedEventMemberStaleResult(), nil
+	}
+	if eventStale {
+		return savedEventResult("The event changed. Reload and review again.", map[string]bool{"stale": true}), nil
+	}
+	return savedEventResult("The event or eligible participants changed. Review the current options.", map[string]any{
+		"stale": true, "view": cleanSavedEventView(view, access.ContactsRead, nil),
+	}), nil
 }
 
 func savedEventMemberStaleResult() *mcp.CallToolResult {
@@ -313,6 +352,12 @@ func (access SavedEventAccess) withCreateToken(token string) SavedEventAccess {
 		}
 		return nil
 	}
+	return access
+}
+
+func (access SavedEventAccess) withReviewContacts(token string, ids []string) SavedEventAccess {
+	access = access.withCreateToken(token)
+	access.ReviewContactIDs = slices.Clone(ids)
 	return access
 }
 
@@ -342,7 +387,7 @@ func sameExpectedCost(first, second *SavedEventExpectedCost) bool {
 }
 
 func savedEventKey(session cardSession, access SavedEventAccess, key SavedEventKey, contacts []string) (SavedEventKey, bool) {
-	if key.SpaceID == "" || key.SpaceID != access.SpaceID || key.EventID == "" || (len(contacts) != 0 && !access.ContactsRead) {
+	if key.SpaceID == "" || key.SpaceID != access.SpaceID || key.EventID == "" || len(contacts) > maxSavedEventPeople || (len(contacts) != 0 && !access.ContactsRead) {
 		return key, false
 	}
 	cut := strings.LastIndexByte(key.CreateToken, '.')
@@ -363,7 +408,7 @@ func sameSavedEventReview(first, second SavedEventReview) bool {
 }
 
 func validSavedEventChange(change SavedEventChange) bool {
-	return savedEventRequestID.MatchString(change.RequestID) && len(change.ContactIDs) <= 100 &&
+	return savedEventRequestID.MatchString(change.RequestID) &&
 		(len(change.ContactIDs) != 0 || change.ExpectedCost != nil) &&
 		(change.ExpectedCost == nil || validExpectedCost(*change.ExpectedCost))
 }
