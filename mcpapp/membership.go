@@ -140,7 +140,7 @@ func (p grantedAccess) allows(name, id string) bool {
 		return p.budget[id] == "read"
 	case "events_list":
 		return p.general[id] != "" || p.calendar[id] == "write"
-	case "lists_list", "list_get", "assets_list", "asset_get":
+	case "lists_list", "list_get", "assets_list", "asset_get", "space_github_status":
 		return p.general[id] != ""
 	case "list_items_add", "list_items_set_done", "event_create", "asset_save":
 		return p.general[id] == "write"

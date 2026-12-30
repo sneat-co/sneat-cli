@@ -20,26 +20,28 @@ type fakeAPI struct {
 	trying     func(context.Context) // called at the start of adding items
 	requestIDs []string
 
-	spaces  []Space
-	added   AddedListItems
-	marked  MarkedListItems
-	event   NewEvent
-	created CreatedEvent
-	events  EventsPage
-	assets  AssetsPage
-	saved   SavedAsset
-	patch   AssetPatch
+	spaces       []Space
+	added        AddedListItems
+	marked       MarkedListItems
+	event        NewEvent
+	created      CreatedEvent
+	events       EventsPage
+	assets       AssetsPage
+	saved        SavedAsset
+	patch        AssetPatch
+	githubStatus GitHubSavingStatus
 }
 
 func newFakeAPI() *fakeAPI {
 	return &fakeAPI{
-		spaces:  []Space{{ID: "f1", Type: "family"}},
-		added:   AddedListItems{Items: []ListItem{{ID: "a", Title: "milk"}}},
-		marked:  MarkedListItems{Items: []ListItem{{ID: "a", Title: "milk", Done: true}}},
-		created: CreatedEvent{ID: "h1", Title: "Dentist", Start: "2027-01-12T15:00", End: "2027-01-12T16:00", TimeZone: "Europe/Dublin"},
-		events:  EventsPage{Events: []Event{{ID: "h1"}}, Unreadable: []UnreadableEvent{}},
-		assets:  AssetsPage{Assets: []Asset{{ID: "car", Notes: "long", Description: "long", Revision: "r1"}}},
-		saved:   SavedAsset{Asset: &Asset{ID: "car"}},
+		spaces:       []Space{{ID: "f1", Type: "family"}},
+		added:        AddedListItems{Items: []ListItem{{ID: "a", Title: "milk"}}},
+		marked:       MarkedListItems{Items: []ListItem{{ID: "a", Title: "milk", Done: true}}},
+		created:      CreatedEvent{ID: "h1", Title: "Dentist", Start: "2027-01-12T15:00", End: "2027-01-12T16:00", TimeZone: "Europe/Dublin"},
+		events:       EventsPage{Events: []Event{{ID: "h1"}}, Unreadable: []UnreadableEvent{}},
+		assets:       AssetsPage{Assets: []Asset{{ID: "car", Notes: "long", Description: "long", Revision: "r1"}}},
+		saved:        SavedAsset{Asset: &Asset{ID: "car"}},
+		githubStatus: GitHubSavingStatus{State: "on", CanManage: true, Repository: &GitHubSavingRepository{FullName: "alice/family", URL: "https://github.com/alice/family"}, LastSavedAt: "2027-01-10T09:30:00Z", LastCommitURL: "https://github.com/alice/family/commit/abc"},
 	}
 }
 
@@ -98,6 +100,10 @@ func (f *fakeAPI) CreateAsset(_ context.Context, requestID, _ string, _ AssetFie
 func (f *fakeAPI) PatchAsset(_ context.Context, requestID string, patch AssetPatch) (SavedAsset, error) {
 	f.patch = patch
 	return f.saved, f.changed(requestID)
+}
+
+func (f *fakeAPI) GitHubSavingStatus(context.Context, string) (GitHubSavingStatus, error) {
+	return f.githubStatus, f.read()
 }
 
 // fails returns a fail function that always reports kind.
@@ -170,6 +176,7 @@ var goodCalls = map[string]args{
 	"assets_list":         {"space_id": "f1"},
 	"asset_get":           {"space_id": "f1", "asset_id": "car"},
 	"asset_save":          {"space_id": "f1", "name": "Car", "category": "vehicles"},
+	"space_github_status": {"space_id": "f1"},
 }
 
 // good returns the valid call with some arguments replaced, or removed by nil.

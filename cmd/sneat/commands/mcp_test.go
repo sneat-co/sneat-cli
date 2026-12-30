@@ -241,6 +241,14 @@ func TestMCP_TrialJourney(t *testing.T) {
 	if lists := a.ok("lists_list", obj{"space_id": "f1"})["lists"].([]any); lists[0].(obj)["list_id"] != "buy!groceries" {
 		t.Fatalf("lists are %v", lists)
 	}
+	gh := a.ok("space_github_status", obj{"space_id": "f1"})
+	if gh["state"] != "Not connected" || gh["setup_url"] != "https://sneat.app/space/family/f1/settings/data-storage" {
+		t.Fatalf("github status is %v", gh)
+	}
+	// An older server returning 404 reports not available yet without breaking other tools.
+	sneat.do(func() { sneat.repoSaving404 = true })
+	a.fails("space_github_status", obj{"space_id": "f1"}, "Saving to GitHub is not available yet")
+	sneat.do(func() { sneat.repoSaving404 = false })
 
 	// Three ingredients. The first answers get lost, the change is made once.
 	sneat.do(func() { sneat.loseAnswers = 2 })

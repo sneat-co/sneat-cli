@@ -322,3 +322,44 @@ func TestAssets(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestGitHubSavingStatus(t *testing.T) {
+	api, _ := answering(t, 200, `{"state":"problem","canManage":false,"repository":{"fullName":"alice/family","url":"https://github.com/alice/family"},"lastSavedAt":"2027-01-10T09:30:00Z","lastCommitURL":"https://github.com/alice/family/commit/abc","waiting":true,"reason":"github_busy"}`)
+	got, err := api.GitHubSavingStatus(t.Context(), "f1")
+	want := mcpserver.GitHubSavingStatus{
+		State:         "problem",
+		CanManage:     false,
+		Repository:    &mcpserver.GitHubSavingRepository{FullName: "alice/family", URL: "https://github.com/alice/family"},
+		LastSavedAt:   "2027-01-10T09:30:00Z",
+		LastCommitURL: "https://github.com/alice/family/commit/abc",
+		Waiting:       true,
+		Reason:        "github_busy",
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, %v; want %+v", got, err, want)
+	}
+
+	api, _ = answering(t, 200, `{"state":"off","canManage":true,"waiting":false}`)
+	got, err = api.GitHubSavingStatus(t.Context(), "f1")
+	if err != nil || got.State != "off" || !got.CanManage || got.Repository != nil {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	// Both plain-text router 404 and JSON 404 (such as hosted localTransport) mean not offered.
+	for name, answer := range map[string]string{"plain 404": "404 page not found", "json 404": `{"error":"operation refused"}`} {
+		api, _ = answering(t, 404, answer)
+		if _, err := api.GitHubSavingStatus(t.Context(), "f1"); kind(t, err) != mcpserver.KindNotOffered {
+			t.Errorf("%s: got %v, want not_offered", name, err)
+		}
+	}
+
+	api, _ = answering(t, 403, `{"error":"forbidden"}`)
+	if _, err := api.GitHubSavingStatus(t.Context(), "f1"); kind(t, err) != mcpserver.KindNoAccess {
+		t.Errorf("403: got %v, want no_access", err)
+	}
+
+	api, _ = answering(t, 200, `{}`)
+	if _, err := api.GitHubSavingStatus(t.Context(), "f1"); kind(t, err) != mcpserver.KindBadAnswer {
+		t.Errorf("empty state: got %v, want bad_answer", err)
+	}
+}

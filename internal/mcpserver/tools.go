@@ -158,6 +158,9 @@ func (s *server) addTools(m *mcp.Server, spaceListGuidance string) map[string]bo
 	add(m, s.hosted, names, "asset_save", "Save an asset", changes,
 		"Adds an asset, or changes one. To add, leave out asset_id and give at least name and category. To change, first call asset_get, then give asset_id, its revision and only the fields to change. An empty text clears an optional field."+forChanges+SpaceTargetHint,
 		s.assetSave)
+	add(m, s.hosted, names, "space_github_status", "Check GitHub saving status", readOnly,
+		spaceGitHubStatusDescription,
+		s.spaceGitHubStatus)
 	return names
 }
 
