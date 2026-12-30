@@ -90,6 +90,33 @@ func TestToken_LoadError(t *testing.T) {
 	}
 }
 
+func TestBindAccountKeepsCurrentCredentialsForTheFirstIdentity(t *testing.T) {
+	store := &fakeStore{err: session.ErrNoSession}
+	src := New(context.Background(), BindAccount(store), nil, func() time.Time { return now })
+	if _, err := src.Token(); !errors.Is(err, session.ErrNoSession) {
+		t.Fatalf("initial signed-out load: %v", err)
+	}
+	store.err = nil
+	if _, err := src.Token(); !errors.Is(err, session.ErrNoSession) {
+		t.Fatalf("missing account identity: %v", err)
+	}
+	store.sess = session.Session{UID: "user", Project: "project", Issuer: "issuer", IDToken: "first-token", ExpiresAt: at(time.Hour)}
+	for _, value := range []string{"first-token", "renewed-token"} {
+		store.sess.IDToken = value
+		if tok, err := src.Token(); err != nil || tok.AccessToken != value {
+			t.Fatalf("same account should continue with its current token: %v", err)
+		}
+	}
+	original := store.sess
+	for _, field := range []*string{&store.sess.UID, &store.sess.Project, &store.sess.Issuer} {
+		*field = "changed"
+		if tok, err := src.Token(); !errors.Is(err, ErrAccountChanged) || tok != nil {
+			t.Fatalf("changed identity should fail before returning a token: %v", err)
+		}
+		store.sess = original
+	}
+}
+
 func TestToken_RefreshError(t *testing.T) {
 	store := &fakeStore{sess: session.Session{ExpiresAt: at(-time.Hour)}}
 	ref := &fakeRefresher{err: errors.New("boom")}

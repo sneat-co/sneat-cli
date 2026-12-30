@@ -45,7 +45,7 @@ func fixture() Config {
 		}}
 }
 
-func requestTo(t *testing.T, c Config, path, token string, body any, code int) string {
+func requestTo(t *testing.T, c http.Handler, path, token string, body any, code int) string {
 	t.Helper()
 	content := "application/json"
 	method := "POST"

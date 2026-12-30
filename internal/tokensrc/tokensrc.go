@@ -4,6 +4,8 @@ package tokensrc
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"time"
 
 	"github.com/sneat-co/sneat-cli/internal/session"
@@ -18,6 +20,37 @@ const refreshSkew = time.Minute
 type SessionStore interface {
 	Load() (session.Session, error)
 	Save(session.Session) error
+}
+
+// ErrAccountChanged means that the store now holds a different sign-in.
+var ErrAccountChanged = errors.New("the signed-in account changed")
+
+type accountIdentity struct{ uid, project, issuer string }
+
+type accountStore struct {
+	SessionStore
+	once     sync.Once
+	identity accountIdentity
+}
+
+// BindAccount limits a connection to the first account used to obtain a token.
+// It verifies the same session the token source will use for the request.
+func BindAccount(store SessionStore) SessionStore { return &accountStore{SessionStore: store} }
+
+func (s *accountStore) Load() (session.Session, error) {
+	sess, err := s.SessionStore.Load()
+	if err != nil {
+		return session.Session{}, err
+	}
+	if sess.UID == "" {
+		return session.Session{}, session.ErrNoSession
+	}
+	identity := accountIdentity{uid: sess.UID, project: sess.Project, issuer: sess.Issuer}
+	s.once.Do(func() { s.identity = identity })
+	if identity != s.identity {
+		return session.Session{}, ErrAccountChanged
+	}
+	return sess, nil
 }
 
 // Refresher exchanges a refresh token for a fresh ID token.

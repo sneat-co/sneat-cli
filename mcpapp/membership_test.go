@@ -2,6 +2,7 @@ package mcpapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -269,4 +270,123 @@ func TestAmbiguousRoutingAndMixedFamilyGrant(t *testing.T) {
 		return []Space{{ID: "two"}, {ID: "two"}}, nil
 	}
 	requestTo(t, c, "/mcp", access, rpc("spaces_list", "{}"), 503)
+}
+
+func TestReuseSpaceAfterDiscoveryChecksOnlyItsLiveMembership(t *testing.T) {
+	c := fixture()
+	c.Space = nil
+	spaces := []Space{{ID: "one", Type: "family", Title: "Household"}, {ID: "two", Type: "personal", Title: "Personal"}}
+	c.Spaces = func(context.Context, string) ([]Space, error) { return spaces, nil }
+	grants := &grantCounter{Store: c.Store}
+	c.Store = grants
+	access := redeem(t, c, request{
+		Query: query().Encode(), DefaultSpaceID: "two", Spaces: map[string]string{"one": "write", "two": "write"},
+	})
+	grants.reads = 0
+
+	db := sneatcoretesting.NewMemoryDB()
+	entries := make(map[string]dbo4spaceus.SpaceEntry, len(spaces))
+	for _, space := range spaces {
+		entry := dbo4spaceus.NewSpaceEntry(coretypes.SpaceID(space.ID))
+		entry.Data.Type = coretypes.SpaceType(space.Type)
+		entry.Data.Title, entry.Data.Status, entry.Data.UserIDs = space.Title, dbmodels.StatusActive, []string{"user"}
+		entry.Data.CreatedAt, entry.Data.CreatedBy = time.Now().UTC(), "user"
+		entry.Data.UpdatedAt, entry.Data.UpdatedBy = entry.Data.CreatedAt, entry.Data.CreatedBy
+		entry.Data.Version = 1
+		if err := db.RunReadwriteTransaction(t.Context(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Insert(ctx, entry.Record)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		entries[space.ID] = entry
+	}
+	reader := &spaceReuseReads{membershipReads: &membershipReads{DB: db}}
+	host := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.ServeHTTP(w, r.WithContext(facade.WithSneatDB(r.Context(), reader)))
+	})
+
+	var invoked []string
+	c.Invoke = func(owner string, r *http.Request) (any, int) {
+		if owner != "user" {
+			t.Fatalf("unexpected owner: %q", owner)
+		}
+		invoked = append(invoked, r.URL.Path)
+		switch r.URL.Path {
+		case "/v0/happenings/create_happening":
+			var input struct{ SpaceID, RequestID string }
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.SpaceID != "one" || input.RequestID != "16426df6-a23d-4166-8a91-a573abdc355a" {
+				t.Fatalf("wrong creation destination or request: %+v %v", input, err)
+			}
+			return json.RawMessage(`{"id":"created","dbo":{"title":"Synthetic trip","slots":{"s1":{"start":{"date":"2027-01-15","time":"10:00"},"end":{"time":"11:00"},"timeZone":"Europe/Dublin"}}}}`), 200
+		case "/v0/happenings/agenda":
+			if id := r.URL.Query().Get("spaceID"); id != "one" {
+				t.Fatalf("follow-up reached the wrong Space: %q", id)
+			}
+			return map[string]any{"happenings": []any{}}, 200
+		default:
+			t.Fatalf("unexpected product call: %s", r.URL.Path)
+			return nil, 500
+		}
+	}
+
+	listed := requestTo(t, host, "/mcp", access, rpc("spaces_list", `{}`), 200)
+	if !strings.Contains(listed, `"default_space_id":"two"`) || !strings.Contains(listed, `"space_id":"one"`) {
+		t.Fatalf("Space discovery did not expose both the explicit destination and configured Personal default: %s", listed)
+	}
+	created := requestTo(t, host, "/mcp", access, rpc("event_create", `{"space_id":"one","operation_id":"16426df6-a23d-4166-8a91-a573abdc355a","title":"Synthetic trip","start":"2027-01-15T10:00","end":"2027-01-15T11:00","time_zone":"Europe/Dublin"}`), 200)
+	if !strings.Contains(created, `"space_title":"Household"`) || !strings.Contains(created, `/space/family/one/happening/created`) || strings.Contains(created, `"isError":true`) {
+		t.Fatalf("creation did not identify its actual destination: %s", created)
+	}
+	followUp := rpc("events_list", `{"space_id":"one","from":"2027-01-15","to":"2027-01-15","time_zone":"Europe/Dublin"}`)
+	if got := requestTo(t, host, "/mcp", access, followUp, 200); strings.Contains(got, `"isError":true`) || !strings.Contains(got, `"space_title":"Household"`) {
+		t.Fatalf("known authorized Space did not work without rediscovery: %s", got)
+	}
+	if !reflect.DeepEqual(reader.batches, [][]string{{"one", "two"}}) || len(reader.keys) != 2 || grants.reads != 3 {
+		t.Fatalf("want one discovery batch, two keyed membership reads, and three grant reads; got %v, %v, %d", reader.batches, reader.keys, grants.reads)
+	}
+	for _, key := range reader.keys {
+		if key.String() != entries["one"].Key.String() {
+			t.Fatalf("a direct call checked an unrelated membership: %s", key)
+		}
+	}
+	id, _ := splitToken(access, "a")
+	if grant, err := grants.Store.Get(t.Context(), id); err != nil || grant.DefaultSpaceID != "two" {
+		t.Fatalf("one-off destination changed the configured default: %q %v", grant.DefaultSpaceID, err)
+	}
+	if got := requestTo(t, host, "/mcp", access, strings.Replace(followUp, `"space_id":"one"`, `"space_id":"outside"`, 1), 200); !strings.Contains(got, `"isError":true`) {
+		t.Fatalf("an ungranted ID was treated as authorization: %s", got)
+	}
+	if len(reader.keys) != 2 || len(invoked) != 2 {
+		t.Fatalf("a call outside the grant accessed membership or products: %v %v", reader.keys, invoked)
+	}
+	entry := entries["one"]
+	entry.Data.UserIDs = []string{"another-user"}
+	if err := db.RunReadwriteTransaction(t.Context(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Set(ctx, entry.Record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := requestTo(t, host, "/mcp", access, followUp, 200); !strings.Contains(got, `"isError":true`) {
+		t.Fatalf("known Space remained usable after membership removal: %s", got)
+	}
+	requestTo(t, c, "/mcp/disconnect", "browser", request{ID: id}, 200)
+	requestTo(t, host, "/mcp", access, followUp, 401)
+	if !reflect.DeepEqual(reader.batches, [][]string{{"one", "two"}}) || len(reader.keys) != 3 ||
+		reader.keys[2].String() != entries["one"].Key.String() || len(invoked) != 2 || grants.reads != 6 {
+		t.Fatalf("denials must not rediscover Spaces or reach products: batches=%v membership=%v calls=%v grants=%d", reader.batches, reader.keys, invoked, grants.reads)
+	}
+}
+
+type spaceReuseReads struct {
+	*membershipReads
+	batches [][]string
+}
+
+func (db *spaceReuseReads) GetMulti(ctx context.Context, rows []record.Record) error {
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.Key().ID.(string)
+	}
+	db.batches = append(db.batches, ids)
+	return db.DB.GetMulti(ctx, rows)
 }
