@@ -58,7 +58,7 @@ type Config struct {
 
 // Register exposes explicit routes rather than a catch-all on a shared host.
 func (c Config) Register(handle func(string, string, http.HandlerFunc)) {
-	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server/mcp", "/mcp/authorize", "/mcp/connections"} {
+	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server/mcp", "/mcp/authorize", "/mcp/connections", "/mcp/sign-in.js"} {
 		handle("GET", p, c.ServeHTTP)
 	}
 	for _, p := range []string{"/mcp", "/mcp/register", "/mcp/token", "/mcp/consent", "/mcp/grants", "/mcp/revoke", "/mcp/disconnect"} {
@@ -101,6 +101,8 @@ func (c Config) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.token(w, r)
 	case "/mcp/authorize", "/mcp/connections":
 		consentPage(w)
+	case "/mcp/sign-in.js":
+		signInScript(w)
 	case "/mcp/consent", "/mcp/grants", "/mcp/disconnect":
 		c.manage(w, r)
 	case "/mcp":

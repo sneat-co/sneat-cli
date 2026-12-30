@@ -7,7 +7,8 @@ connection can be revoked independently in **Connected assistants**.
 - The public HTTP endpoint is `https://mcp.sneat.app/mcp`. Discovery is public.
   MCP requests require OAuth, including initialization and listing tools. The request origin is checked at the host.
 - Consent and connection management run on `https://auth.sneat.co/mcp`.
-  Google account selection is explicit. Every Space starts unselected.
+  Sign in to your existing Sneat account with Google, Apple, Microsoft,
+  Facebook, GitHub or a verified email and password. Every Space starts unselected.
   Family and Personal appear first. One Family Space with general access is the
   default for lists, calendar and assets. Explicit requests take priority. Multiple or missing
   Family Spaces require clarification for an unqualified request.
@@ -33,6 +34,24 @@ connection can be revoked independently in **Connected assistants**.
   edits and retries of the same operation and target. The two profile editors
   use a short-lived review proof and recheck the record revision in the existing
   service on Save changes.
+
+## Sign-in
+
+The consent and connection pages mount the shared `<sneat-sign-in>` Web
+Component. The hosted page keeps its Firebase session and the assistant’s
+authorization parameters in memory. It removes those parameters from the page
+URL before opening Firebase sign-in. Reloading consent requires a fresh
+connection request from the assistant.
+
+The standard Sneat app’s passwordless email link opens its own callback on
+`sneat.app`. An assistant connection needs a continuation on its authorization
+host that can safely resume the original request when the email link opens
+in a new tab or browser.
+
+To refresh the bundled component and third-party notices, update the exact
+`@sneat/auth-ui` package version and package digest in `signin/update.sh`.
+From `mcpapp`, run `sh signin/update.sh` (Node.js, npm and OpenSSL required).
+The Go host pins the resulting script in the page’s CSP and integrity attribute.
 
 ## Editor authorization
 

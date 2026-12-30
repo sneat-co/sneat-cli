@@ -18,11 +18,22 @@ import (
 //go:embed consent.html
 var consentHTML string
 
+//go:embed signin/sign-in.js
+var signInJS string
+
+var signInIntegrity = "sha256-" + scriptDigest(signInJS)
+var renderedConsent = strings.ReplaceAll(consentHTML, "__SNEAT_SIGN_IN_INTEGRITY__", signInIntegrity)
+
 func consentPage(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Frame-Options", "DENY")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'sha256-"+scriptHash+"' https://www.gstatic.com https://apis.google.com; style-src 'unsafe-inline'; frame-src 'self' https://accounts.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; img-src 'self' data:")
-	_, _ = w.Write([]byte(consentHTML))
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'sha256-"+scriptHash+"' '"+signInIntegrity+"' https://www.gstatic.com https://apis.google.com; style-src 'unsafe-inline'; frame-src 'self' https://accounts.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; img-src 'self' data:")
+	_, _ = w.Write([]byte(renderedConsent))
+}
+
+func signInScript(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	_, _ = w.Write([]byte(signInJS))
 }
 
 // Connection is the safe projection returned to its owner.
@@ -185,6 +196,10 @@ func allowsAccess(level string, read, write bool) bool {
 var scriptHash = func() string {
 	_, script, _ := strings.Cut(consentHTML, `<script type="module">`)
 	script, _, _ = strings.Cut(script, "</script>")
-	hash := sha256.Sum256([]byte(script))
-	return base64.StdEncoding.EncodeToString(hash[:])
+	return scriptDigest(script)
 }()
+
+func scriptDigest(source string) string {
+	hash := sha256.Sum256([]byte(source))
+	return base64.StdEncoding.EncodeToString(hash[:])
+}

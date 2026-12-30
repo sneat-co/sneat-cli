@@ -58,6 +58,11 @@
     fieldset label { flex-wrap: wrap; }
     select { max-width: 100%; }
     .permissions { color: GrayText; margin: 8px 0 16px; }
+    sneat-sign-in {
+      --sneat-sign-in-accent: var(--accent);
+      --sneat-sign-in-accent-text: Canvas;
+      --sneat-sign-in-border: var(--line);
+    }
     @media (max-width: 420px) {
       fieldset label { align-items: stretch; flex-direction: column; gap: 6px; }
     }
@@ -88,33 +93,34 @@
   </style>
   <main>
     <strong>Sneat.app</strong>
-    <h1 id="heading">Connected assistants</h1>
+    <h1 id="heading" tabindex="-1">Connected assistants</h1>
     <p id="intro">
-      Choose the Google account you use for Sneat. Your Spaces stay private
-      until you choose what to share.
+      Sign in to your Sneat account to manage your connected assistants.
     </p>
-    <button class="primary" id="signin" disabled>Choose Google account</button>
-    <small id="account"></small>
+    <sneat-sign-in id="signin" providers="google.com,apple.com,microsoft.com,facebook.com,github.com" email cancelable hidden disabled></sneat-sign-in>
+    <small id="account" hidden></small>
+    <button id="switch-account" type="button" hidden disabled>Switch account</button>
+    <button id="retry" type="button" hidden>Retry loading access settings</button>
     <section id="rows"></section>
     <p id="status" role="status">Preparing sign-in…</p>
     <footer><a href="/mcp/connections">Manage assistant access</a></footer>
   </main>
+  <script defer src="/mcp/sign-in.js" integrity="__SNEAT_SIGN_IN_INTEGRITY__"></script>
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
-    import {
-      initializeAuth,
-      inMemoryPersistence,
-      browserPopupRedirectResolver,
-      signInWithPopup,
-      GoogleAuthProvider,
-    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
     const el = (id) => document.getElementById(id),
       rows = el("rows"),
       status = el("status"),
-      signin = el("signin");
+      signin = el("signin"),
+      switchAccount = el("switch-account"),
+      retry = el("retry"),
+      account = el("account");
     const connecting = location.pathname === "/mcp/authorize",
       query = connecting ? location.search.slice(1) : "";
-    let auth, user;
+    const signInIntro = connecting
+      ? "Sign in to your Sneat account to connect your assistant. Your Spaces stay private until you choose what to share."
+      : el("intro").textContent.trim();
+    el("intro").textContent = signInIntro;
+    let user;
     function node(type, parent, text = "") {
       const n = document.createElement(type);
       n.textContent = text;
@@ -124,8 +130,8 @@
     function button(parent, text, action) {
       const b = node("button", parent, text);
       b.onclick = async () => {
-        if (signin.disabled) return;
-        signin.disabled = true;
+        if (switchAccount.disabled) return;
+        switchAccount.disabled = true;
         const frozen = [
           ...rows.querySelectorAll("button:enabled, select:enabled"),
         ].filter((control) => control !== b);
@@ -141,7 +147,7 @@
         } finally {
           if (!connecting || !b.disabled) {
             frozen.forEach((control) => (control.disabled = false));
-            signin.disabled = false;
+            switchAccount.disabled = false;
           }
         }
       };
@@ -316,35 +322,130 @@
       }
     }
     try {
+      // Firebase popups pass the page URL to the auth handler. Keep the
+      // assistant's request in this page's memory before loading the SDK.
+      if (location.search || location.hash)
+        history.replaceState(null, "", location.pathname);
       if (connecting && !query) throw Error();
-      const app = initializeApp(
-        await (await fetch("/oauth/firebase-config")).json(),
-      );
-      auth = initializeAuth(app, {
-        persistence: inMemoryPersistence,
-        popupRedirectResolver: browserPopupRedirectResolver,
+      if (!customElements.get("sneat-sign-in")) throw Error();
+      const [{ initializeApp }, sdk, config] = await Promise.all([
+        import("https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js"),
+        fetch("/oauth/firebase-config"),
+      ]);
+      if (!config.ok) throw Error();
+      const auth = sdk.initializeAuth(initializeApp(await config.json()), {
+        persistence: sdk.inMemoryPersistence,
+        popupRedirectResolver: sdk.browserPopupRedirectResolver,
       });
-      signin.disabled = false;
-      status.textContent = "";
-      signin.onclick = async () => {
-        signin.disabled = true;
-        rows.replaceChildren();
-        el("account").textContent = "";
+      async function loadAccessSettings() {
+        switchAccount.disabled = true;
+        retry.hidden = true;
+        status.textContent = "Loading access settings…";
+        try {
+          await load();
+          status.textContent = "";
+          el("heading").focus();
+        } catch {
+          rows.replaceChildren();
+          status.textContent = "Could not load access settings. Try again or switch accounts.";
+          retry.hidden = false;
+        } finally {
+          switchAccount.disabled = false;
+        }
+      }
+      function providerFor(id) {
+        switch (id) {
+          case "google.com": {
+            const provider = new sdk.GoogleAuthProvider();
+            provider.setCustomParameters({ prompt: "select_account" });
+            return provider;
+          }
+          case "apple.com": {
+            const provider = new sdk.OAuthProvider(id);
+            provider.addScope("email");
+            provider.addScope("name");
+            return provider;
+          }
+          case "microsoft.com": {
+            const provider = new sdk.OAuthProvider(id);
+            provider.setCustomParameters({ prompt: "select_account" });
+            return provider;
+          }
+          case "facebook.com":
+            return new sdk.FacebookAuthProvider();
+          case "github.com":
+            return new sdk.GithubAuthProvider();
+          default:
+            throw Object.assign(new Error(), { code: "auth/operation-not-allowed" });
+        }
+      }
+      let pending = false;
+      async function runAuthAction(signal, action) {
+        if (pending) throw new Error();
+        pending = true;
         status.textContent = "";
         try {
-          const provider = new GoogleAuthProvider();
-          provider.setCustomParameters({ prompt: "select_account" });
-          user = (await signInWithPopup(auth, provider)).user;
-          el("account").textContent = user.email;
-          signin.textContent = "Switch account";
-          await load();
-        } catch {
-          status.textContent =
-            "Unable to load access settings. Check your sign-in or restart the connection from your assistant.";
+          signal.throwIfAborted();
+          return await action();
         } finally {
-          signin.disabled = false;
+          pending = false;
         }
+      }
+      function signIn(signal, authenticate, verifiedEmailRequired = false) {
+        return runAuthAction(signal, async () => {
+          const { user: candidate } = await authenticate();
+          try {
+            signal.throwIfAborted();
+            if (verifiedEmailRequired && !candidate.emailVerified) {
+              status.textContent = "Verify your email address in Sneat before connecting an assistant.";
+              return;
+            }
+            user = candidate;
+          } finally {
+            if (user !== candidate && auth.currentUser === candidate)
+              await sdk.signOut(auth);
+          }
+          signin.hidden = true;
+          switchAccount.hidden = false;
+          account.textContent = user.email || "Signed in to Sneat";
+          account.hidden = false;
+          await loadAccessSettings();
+        });
+      }
+      signin.actions = {
+        signInWithProvider: (id, signal) =>
+          signIn(signal, () => sdk.signInWithPopup(auth, providerFor(id))),
+        signInWithEmail: (email, password, signal) =>
+          signIn(signal, () => sdk.signInWithEmailAndPassword(auth, email, password), true),
+        resetPassword: (email, signal) =>
+          runAuthAction(signal, () => sdk.sendPasswordResetEmail(auth, email)),
       };
+      retry.onclick = loadAccessSettings;
+      switchAccount.onclick = async () => {
+        switchAccount.disabled = true;
+        retry.hidden = true;
+        status.textContent = "";
+        try {
+          await sdk.signOut(auth);
+        } catch {
+          status.textContent = "Could not switch accounts. Try again.";
+          switchAccount.disabled = false;
+          return;
+        }
+        user = undefined;
+        rows.replaceChildren();
+        account.textContent = "";
+        account.hidden = true;
+        switchAccount.hidden = true;
+        el("heading").textContent = "Connected assistants";
+        el("intro").textContent = signInIntro;
+        signin.hidden = false;
+        signin.focus();
+      };
+      signin.hidden = false;
+      signin.disabled = false;
+      status.textContent = "";
     } catch {
       status.textContent =
         "Start a new connection from your assistant or try again later.";

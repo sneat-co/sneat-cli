@@ -2,6 +2,7 @@
 // are synthetic, and browser network requests are intercepted.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -315,35 +316,83 @@ async function testCalendar(browser, width) {
 
 async function testConsent(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
-  const consent = src("../../mcpapp/consent.html");
+  const signIn = src("../../mcpapp/signin/sign-in.js");
+  const hash = (script) => "sha256-" + createHash("sha256").update(script).digest("base64");
+  const integrity = hash(signIn);
+  const consent = src("../../mcpapp/consent.html").replace("__SNEAT_SIGN_IN_INTEGRITY__", integrity);
+  const inline = hash(consent.match(/<script type="module">([\s\S]*?)<\/script>/)[1]);
+  const csp = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; " +
+    `script-src '${inline}' '${integrity}' https://www.gstatic.com https://apis.google.com; ` +
+    "style-src 'unsafe-inline'; frame-src 'self' https://accounts.google.com; " +
+    "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; img-src 'self' data:";
   const spaces = [
     { space_id: "family", type: "family", title: "Home" },
     { space_id: "personal", type: "personal", title: "Self" },
   ];
-  let posted;
+  let posted, grants = 0, failLoad = false;
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("Content Security Policy")) errors.push(message.text());
+  });
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     const req = route.request();
     const text = (body, contentType) => route.fulfill({ contentType, body });
     const json = (body) => route.fulfill({ json: body });
     if (url.pathname === "/mcp/authorize" || url.pathname === "/mcp/connections") {
-      return text(consent, "text/html");
+      return route.fulfill({ contentType: "text/html", body: consent, headers: { "Content-Security-Policy": csp } });
     }
+    if (url.pathname === "/mcp/sign-in.js") return text(signIn, "text/javascript");
     if (url.pathname.endsWith("/firebase-app.js")) {
       return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, contentType: "text/javascript", body: "export const initializeApp = () => ({});" });
     }
     if (url.pathname.endsWith("/firebase-auth.js")) {
       return route.fulfill({
         headers: { "Access-Control-Allow-Origin": "*" }, contentType: "text/javascript",
-        body: `export const initializeAuth = () => ({}), inMemoryPersistence = {}, browserPopupRedirectResolver = {};
-          export const signInWithPopup = () => ({user: {email: "person@example.invalid", getIdToken: () => "synthetic"}});
-          export class GoogleAuthProvider {setCustomParameters() {}}`,
+        body: `
+          if (location.search || location.hash) throw new Error("OAuth query reached Firebase");
+          export const inMemoryPersistence = {}, browserPopupRedirectResolver = {};
+          export const initializeAuth = (_, options) => {
+            if (options.persistence !== inMemoryPersistence) throw new Error("Expected in-memory persistence");
+            return {};
+          };
+          function credential(auth, email, emailVerified = true) {
+            const user = {email, emailVerified, getIdToken: () => "synthetic"};
+            auth.currentUser = user;
+            return {user};
+          }
+          export const signInWithPopup = (auth, provider) => {
+            if (location.search || location.hash) throw new Error("OAuth query reached a popup");
+            return credential(auth, provider.id + "@example.invalid");
+          };
+          export const signInWithEmailAndPassword = (auth, email) => credential(auth, email, !email.startsWith("unverified"));
+          export const signOut = async (auth) => { auth.currentUser = null; };
+          export const sendPasswordResetEmail = async () => {};
+          export class OAuthProvider {
+            constructor(id) {this.id = id;}
+            setCustomParameters() {}
+            addScope() {}
+          }
+          export class GoogleAuthProvider extends OAuthProvider { constructor() {super("google.com");} }
+          export class FacebookAuthProvider extends OAuthProvider { constructor() {super("facebook.com");} }
+          export class GithubAuthProvider extends OAuthProvider { constructor() {super("github.com");} }`,
       });
     }
     if (url.pathname === "/oauth/firebase-config") return json({});
-    if (url.pathname === "/mcp/grants") return json(req.postDataJSON().query
-      ? { client: "ChatGPT", spaces, write: true, debtus: true, contacts: true, calendar: true, budget: true }
-      : { spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
+    if (url.pathname === "/mcp/grants") {
+      grants++;
+      assert.equal(req.headers().authorization, "Bearer synthetic");
+      if (failLoad) {
+        failLoad = false;
+        return route.fulfill({ status: 503 });
+      }
+      if (req.postDataJSON().query) {
+        assert.equal(req.postDataJSON().query, "state=synthetic");
+        return json({ client: "ChatGPT", spaces, write: true, debtus: true, contacts: true, calendar: true, budget: true });
+      }
+      return json({ spaces, connections: [{ client: "ChatGPT", expires: "2099-12-31", ...posted }] });
+    }
     if (url.pathname === "/mcp/consent") {
       posted = req.postDataJSON();
       return json({ redirect: "https://sneat.fixture/approved" });
@@ -352,9 +401,16 @@ async function testConsent(browser, width) {
     return route.abort();
   });
   await page.goto("https://sneat.fixture/mcp/authorize?state=synthetic");
-  await page.getByRole("button", { name: "Choose Google account" }).click(timeout);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  for (const provider of ["Google", "Apple", "Microsoft", "Facebook", "GitHub"]) {
+    await wait(button("Sign in with " + provider));
+  }
+  await noOverflow(page.locator("html"));
+  assert.equal(grants, 0);
+  await button("Sign in with Google").click(timeout);
   const family = page.getByRole("group", { name: "Family · Home" });
   await wait(family);
+  assert.equal(page.url(), "https://sneat.fixture/mcp/authorize");
   await wait(page.getByText(/agenda and happening details, including descriptions, even without general access/));
   assert.deepEqual(await page.getByRole("combobox").evaluateAll((controls) => controls.map((c) => c.value)), Array(10).fill(""));
   await family.getByLabel("Debtus").selectOption("write");
@@ -369,12 +425,36 @@ async function testConsent(browser, width) {
   assert.deepEqual(posted.budget, { family: "read" });
   assert.deepEqual(posted.spaces, {});
   await page.goto("https://sneat.fixture/mcp/connections");
-  await page.getByRole("button", { name: "Choose Google account" }).click(timeout);
+  await button("Sign in with GitHub").click(timeout);
+  await wait(page.getByText("github.com@example.invalid"));
+  await button("Switch account").click(timeout);
+  await wait(button("Sign in with Apple"));
+  assert.equal(await page.getByText("github.com@example.invalid").count(), 0);
+  const email = page.getByLabel("Email address");
+  const password = page.getByLabel("Password", { exact: true });
+  await button("Forgot password?").click(timeout);
+  await email.fill("person@example.invalid");
+  await button("Send password reset link").click(timeout);
+  await wait(page.getByText(/you’ll receive a password reset link/));
+  await button("Back to sign in").click(timeout);
+  const grantsBefore = grants;
+  await email.fill("unverified@example.invalid");
+  await password.fill("fixture-password");
+  await button("Sign in").click(timeout);
+  await wait(page.getByText(/Verify your email address in Sneat/));
+  assert.equal(grants, grantsBefore);
+  failLoad = true;
+  await email.fill("person@example.invalid");
+  await password.fill("fixture-password");
+  await button("Sign in").click(timeout);
+  await button("Retry loading access settings").click(timeout);
+  await wait(page.getByText("person@example.invalid"));
   for (const label of ["Debtus · Read & record", "Contacts · Read & edit names",
     "Happening editor · View & edit happenings", "Budget · Read summaries"]) {
     await wait(page.getByText(new RegExp(label)));
   }
   await noOverflow(page.locator("html"));
+  assert.deepEqual(errors, []);
   await page.close();
   console.log(`Consent ${width}px: expected all choices off, one Space counted, matching manager labels and no overflow; observed all.`);
 }
