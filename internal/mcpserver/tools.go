@@ -16,56 +16,57 @@ const maxItems = 100
 
 // forChanges is in the description of every tool that changes something. An
 // assistant that gave up waiting has no result to read this from.
-const forChanges = " One call takes at most 7 KB of text. If a call ends without any answer, the change may have been made: read the data first, and repeat the call only if the change is not there."
+const forChanges = " One call takes at most 7 KB of text. If the call ends without an answer, check for the change on the original connection, in the same Space and on the same target. Repeat only if the change is absent, with the original input."
 
-const whichSpace = " Honor explicit Family, Personal or other Space requests. Match Family and Personal by type. Otherwise use default_space_id from spaces_list. If missing or ambiguous, ask. Never switch Spaces to bypass permissions."
+// SpaceTargetHint keeps the tool descriptions consistent with the server instructions.
+const SpaceTargetHint = " Reuse the authorized space_id from this conversation and connection. Follow the explicit destination, the verified Space of a referenced item or draft, the conversational switch for new operations, then the configured default_space_id (including Personal). Use a sole eligible Family Space if no default was configured. Discover once with spaces_list if unresolved. Ask if the choice conflicts with the referenced item or draft, is ambiguous, or is unavailable or denied."
 
 type spaceInput struct {
-	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID string `json:"space_id" jsonschema:"Exact authorized Space ID known in this conversation and connection. Discover with spaces_list if unresolved."`
 }
 
 type listGetInput struct {
-	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID string `json:"space_id" jsonschema:"exact authorized Space ID for this list in the current connection"`
 	ListID  string `json:"list_id" jsonschema:"from lists_list"`
 	Cursor  string `json:"cursor,omitempty" jsonschema:"next_cursor of the page before"`
 }
 
 type listItemsAddInput struct {
 	OperationID string        `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
-	SpaceID     string        `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID     string        `json:"space_id" jsonschema:"exact authorized Space ID for this list in the current connection"`
 	ListID      string        `json:"list_id" jsonschema:"from lists_list"`
 	Items       []NewListItem `json:"items" jsonschema:"at most 100"`
 }
 
 type listItemsSetDoneInput struct {
 	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
-	SpaceID     string   `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID     string   `json:"space_id" jsonschema:"exact authorized Space ID for this list in the current connection"`
 	ListID      string   `json:"list_id" jsonschema:"from lists_list"`
 	ItemIDs     []string `json:"item_ids" jsonschema:"item_id values from list_get, at most 100"`
 	Done        bool     `json:"done" jsonschema:"true marks them done, false opens them again"`
 }
 
 type assetsListInput struct {
-	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID string `json:"space_id" jsonschema:"Exact authorized Space ID known in this conversation and connection. Discover with spaces_list if unresolved."`
 	Cursor  string `json:"cursor,omitempty" jsonschema:"next_cursor of the page before"`
 }
 
 type assetGetInput struct {
-	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID string `json:"space_id" jsonschema:"exact authorized Space ID for this asset in the current connection"`
 	AssetID string `json:"asset_id" jsonschema:"from assets_list"`
 }
 
 type assetSaveInput struct {
 	OperationID string `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
-	SpaceID     string `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID     string `json:"space_id" jsonschema:"exact authorized Space ID for the asset or the selected creation destination in the current connection"`
 	AssetID     string `json:"asset_id,omitempty" jsonschema:"the asset to change. Leave it out to add a new one"`
 	Revision    string `json:"revision,omitempty" jsonschema:"from asset_get, needed to change an asset"`
 	AssetFields
 }
 
 type spacesListOutput struct {
-	DefaultSpaceID          string  `json:"default_space_id,omitempty" jsonschema:"The default for requests without an explicit Space. Check the required permission in that Space."`
-	DefaultSpaceUnavailable bool    `json:"default_space_unavailable,omitempty" jsonschema:"The saved default is no longer available. Ask which Space to use."`
+	DefaultSpaceID          string  `json:"default_space_id,omitempty" jsonschema:"The default for operations without an explicit destination, verified item or draft Space, or conversational preference. Check the required permission in that Space."`
+	DefaultSpaceUnavailable bool    `json:"default_space_unavailable,omitempty" jsonschema:"The saved default is no longer available. Ask which Space to use only when the request relies on that default."`
 	Spaces                  []Space `json:"spaces"`
 }
 
@@ -99,9 +100,16 @@ type listItemsSetDoneOutput struct {
 
 type eventCreateOutput struct {
 	CreatedEvent
-	Link       string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
-	Access     string `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
-	SpaceTitle string `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
+	Link            string                       `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Access          string                       `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
+	SpaceTitle      string                       `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
+	SavedEventSetup *SavedEventSetupAvailability `json:"saved_event_setup,omitempty" jsonschema:"Which optional fields the event card can accept. Omitted if neither is available."`
+}
+
+// SavedEventSetupAvailability is the model-visible summary of available card fields.
+type SavedEventSetupAvailability struct {
+	Participants bool `json:"participants"`
+	ExpectedCost bool `json:"expected_cost"`
 }
 
 // The hints say what a tool can do at worst. No tool reaches beyond Sneat.
@@ -121,34 +129,34 @@ var (
 func (s *server) addTools(m *mcp.Server, spaceListGuidance string) map[string]bool {
 	names := make(map[string]bool)
 	add(m, s.hosted, names, "spaces_list", "List Spaces", readOnly,
-		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here."+whichSpace+spaceListGuidance,
+		"Discover the Spaces and capabilities available to this connection. Use this when the target Space or required capability is unresolved, or the person asks to see their Spaces. Reuse an authorized exact space_id for later calls in this conversation and connection."+spaceListGuidance,
 		s.spacesList)
 	add(m, s.hosted, names, "lists_list", "List lists", readOnly,
-		"Lists the lists of a Space, such as groceries, tasks, books and films."+whichSpace,
+		"Lists the lists of a Space, such as groceries, tasks, books and films."+SpaceTargetHint,
 		s.listsList)
 	add(m, s.hosted, names, "list_get", "Read a list", readOnly,
-		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+whichSpace,
+		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+SpaceTargetHint,
 		s.listGet)
 	add(m, s.hosted, names, "list_items_add", "Add items to a list", adds,
-		"Adds items to a list. An existing item is reopened if completed or named in already_open if already open. Reopening a priced item with a supplied quantity can change its quantity, and changing the unit clears its price. Omit quantity and unit to reopen using the stored amount. The other members of the Space see the items."+forChanges+whichSpace,
+		"Adds items to a list. An existing item is reopened if completed or named in already_open if already open. Reopening a priced item with a supplied quantity can change its quantity, and changing the unit clears its price. Omit quantity and unit to reopen using the stored amount. The other members of the Space see the items."+forChanges+SpaceTargetHint,
 		s.listItemsAdd)
 	add(m, s.hosted, names, "list_items_set_done", "Mark list items", changesIdempotent,
-		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
+		"Marks items of a list as done, for example bought, or opens them again."+forChanges+SpaceTargetHint,
 		s.listItemsSetDone)
 	add(m, s.hosted, names, "events_list", "List events", readOnly,
-		"Lists what is on in a Space from one date to another. For a general calendar request without dates, use one call with from set to today and to set to seven calendar days after today in the Space's calendar time zone. Use the user's exact date range when supplied. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
+		"Lists what is on in a Space from one date to another. For a general calendar request without dates, use one call with from set to today and to set to seven calendar days after today in the Space's calendar time zone. Use the user's exact date range when supplied. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+SpaceTargetHint,
 		s.eventsList)
 	add(m, s.hosted, names, "event_create", "Create an event", adds,
-		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+whichSpace,
+		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+SpaceTargetHint,
 		s.eventCreate)
 	add(m, s.hosted, names, "assets_list", "List assets", readOnly,
-		"Lists what a Space owns, such as cars, homes, appliances and documents, with the dates when an insurance or a certificate ends. An insurance can also be a document of its own, with document_expires_on and covers_asset_id. Notes and descriptions come only from asset_get."+whichSpace,
+		"Lists what a Space owns, such as cars, homes, appliances and documents, with the dates when an insurance or a certificate ends. An insurance can also be a document of its own, with document_expires_on and covers_asset_id. Notes and descriptions come only from asset_get."+SpaceTargetHint,
 		s.assetsList)
 	add(m, s.hosted, names, "asset_get", "Read an asset", readOnly,
-		"Reads one asset with its notes and its revision, which asset_save needs."+whichSpace,
+		"Reads one asset with its notes and its revision, which asset_save needs."+SpaceTargetHint,
 		s.assetGet)
 	add(m, s.hosted, names, "asset_save", "Save an asset", changes,
-		"Adds an asset, or changes one. To add, leave out asset_id and give at least name and category. To change, first call asset_get, then give asset_id, its revision and only the fields to change. An empty text clears an optional field."+forChanges+whichSpace,
+		"Adds an asset, or changes one. To add, leave out asset_id and give at least name and category. To change, first call asset_get, then give asset_id, its revision and only the fields to change. An empty text clears an optional field."+forChanges+SpaceTargetHint,
 		s.assetSave)
 	return names
 }

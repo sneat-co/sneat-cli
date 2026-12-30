@@ -15,6 +15,8 @@ const (
 	KindInvalid Kind = "invalid"
 	// KindSignIn means that nobody is signed in, or the sign-in has ended.
 	KindSignIn Kind = "sign_in"
+	// KindAccountChanged means that a local connection no longer matches the sign-in.
+	KindAccountChanged Kind = "account_changed"
 	// KindNoAccess means that the Space does not exist or is not the user's.
 	KindNoAccess Kind = "no_access"
 	// KindNotFound means that the Space is the user's and the record is not there.
@@ -112,8 +114,10 @@ func (s *server) refusal(kind Kind, on advice) string {
 		return "Sneat did not accept the values. Do not repeat the call unchanged. Check them against the tool's description, or ask the person."
 	case KindSignIn:
 		return "There is no usable sign-in to Sneat on this computer: nobody is signed in, or the sign-in has ended. Do not repeat the call until the person has signed in. " + s.signInHelp
+	case KindAccountChanged:
+		return "The Sneat account changed on this computer. Ask the person to restart the local Sneat connection. Discard its known Spaces and conversation preference, and do not replay a pending change on the new account."
 	case KindNoAccess:
-		return "There is no such Space, or this person has no access to it. Do not repeat the call. Use a space_id from spaces_list."
+		return "There is no such Space, or this person has no access to it. Explain this to the person and ask how they want to proceed. Do not repeat the call or substitute another Space."
 	case KindNotFound:
 		return "There is no such record in this Space. Do not repeat the call. Read the list, the events or the assets again to get the right ID."
 	case KindConflict:

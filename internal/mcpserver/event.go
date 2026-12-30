@@ -24,7 +24,7 @@ var weekdays = map[string]time.Weekday{
 
 type eventCreateInput struct {
 	OperationID string   `json:"operation_id,omitempty" jsonschema:"Generate a fresh lowercase UUID for each new action. Reuse it for retries of that same action only."`
-	SpaceID     string   `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID     string   `json:"space_id" jsonschema:"Exact authorized calendar Space ID known in this conversation and connection. Discover with spaces_list if unresolved."`
 	Title       string   `json:"title" jsonschema:"short, at most 100 bytes"`
 	Start       string   `json:"start" jsonschema:"local date and time in time_zone, like 2027-01-12T15:00. For a weekly event, the first one"`
 	End         string   `json:"end" jsonschema:"local date and time in time_zone, like 2027-01-12T16:00. If the person gave no end, ask, or use one hour after the start and say so"`
@@ -112,7 +112,7 @@ func checkedTime(field string, t time.Time) (time.Time, error) {
 }
 
 type eventsListInput struct {
-	SpaceID  string `json:"space_id" jsonschema:"from spaces_list"`
+	SpaceID  string `json:"space_id" jsonschema:"Exact authorized calendar Space ID known in this conversation and connection. Discover with spaces_list if unresolved."`
 	From     string `json:"from" jsonschema:"first date, YYYY-MM-DD"`
 	To       string `json:"to" jsonschema:"last date, included, YYYY-MM-DD. At most 62 days after from"`
 	TimeZone string `json:"time_zone,omitempty" jsonschema:"IANA name of the zone that the days are in, like Europe/Dublin. If left out, the Space's own zone applies"`

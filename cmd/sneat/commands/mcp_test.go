@@ -53,7 +53,7 @@ func mcpEnv(t *testing.T) (env Env, dir string) {
 func withMCPAPI(env *Env) {
 	store, now := env.Store, env.Now
 	env.NewMCPAPI = func(cfg config.Config) mcpserver.API {
-		ts := tokensrc.NewShared(tokensrc.New(context.Background(), store, nil, now))
+		ts := tokensrc.NewShared(tokensrc.New(context.Background(), tokensrc.BindAccount(store), nil, now))
 		return mcpapi.New(sneatapi.New(cfg.APIBaseURL, ts, &http.Client{}))
 	}
 }
@@ -176,13 +176,51 @@ func (a *assistant) fails(tool string, args obj, want string) {
 	}
 }
 
+func TestMCPServe_AccountSwitchRequiresNewConnection(t *testing.T) {
+	sneat := newFakeSneat(t)
+	sneat.otherToken = "token-for-second-account"
+	env, dir := mcpEnv(t)
+	store := session.NewStore(filepath.Join(dir, "synthetic-session.json"))
+	env.Store = store
+	withMCPAPI(&env)
+	signIn := func(uid, token string) {
+		t.Helper()
+		if err := store.Save(session.Session{UID: uid, IDToken: token, ExpiresAt: env.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signIn("first-account", "token")
+	mustRunMCP(t, env, "on")
+	a := startAssistant(t, env, sneat.url)
+	a.ok("spaces_list", nil)
+	add := func(a *assistant, title string) {
+		t.Helper()
+		a.ok("list_items_add", obj{"space_id": "f1", "list_id": "buy!groceries", "items": []obj{{"title": title}}})
+	}
+	add(a, "First item")
+	signIn("second-account", sneat.otherToken)
+	a.fails("list_items_add", obj{"space_id": "f1", "list_id": "buy!groceries", "items": []obj{{"title": "Stale draft"}}}, "The Sneat account changed")
+	a.fails("spaces_list", nil, "restart the local Sneat connection")
+	a.stop()
+
+	b := startAssistant(t, env, sneat.url)
+	b.ok("spaces_list", nil)
+	add(b, "Newly authorized item")
+	b.stop()
+	sneat.do(func() {
+		if len(sneat.changes) != 2 || len(sneat.items) != 2 {
+			t.Fatalf("only explicit actions on each account-bound connection should reach the shared Space: %v", sneat.items)
+		}
+	})
+}
+
 // TestMCP_TrialJourney is the whole trial: a person turns the connection on,
 // and their assistant uses lists, the calendar and assets.
 func TestMCP_TrialJourney(t *testing.T) {
 	sneat := newFakeSneat(t)
 	env, dir := mcpEnv(t)
 	env.Now = func() time.Time { return time.Date(2027, 1, 10, 9, 0, 0, 0, time.UTC) }
-	env.Store = &fakeStore{load: &session.Session{IDToken: "token", ExpiresAt: env.Now().Add(time.Hour)}}
+	env.Store = &fakeStore{load: &session.Session{UID: "u1", IDToken: "token", ExpiresAt: env.Now().Add(time.Hour)}}
 	withMCPAPI(&env)
 	a := startAssistant(t, env, sneat.url)
 	groceries := func(more obj) obj {

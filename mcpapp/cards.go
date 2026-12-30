@@ -29,7 +29,7 @@ const (
 )
 
 type spaceInput struct {
-	SpaceID string `json:"space_id" jsonschema:"the exact enabled Space ID from spaces_list"`
+	SpaceID string `json:"space_id" jsonschema:"Exact authorized Space ID known in this conversation and connection. Discover with spaces_list if unresolved."`
 }
 
 type cardSession struct {
@@ -60,18 +60,24 @@ func (c Config) registerCards(m *mcp.Server, owner, id string, grants grantedAcc
 type cardTool struct {
 	name, title, description string
 	editor, appOnly, write   bool
+	resource                 string
+	requiresWrite            bool
 }
 
 func addCardTool[In any](m *mcp.Server, tool cardTool, call func(context.Context, In) (*mcp.CallToolResult, error)) {
 	meta := mcp.Meta{}
 	scopes := []string{readScope}
-	if tool.write {
+	if tool.write || tool.requiresWrite {
 		scopes = append(scopes, writeScope)
 	}
 	meta["securitySchemes"] = []map[string]any{{"type": "oauth2", "scopes": scopes}}
+	resource := tool.resource
 	if tool.editor {
-		ui := map[string]any{"resourceUri": mcpserver.EditorURI}
-		meta["openai/outputTemplate"] = mcpserver.EditorURI
+		resource = mcpserver.EditorURI
+	}
+	if resource != "" {
+		ui := map[string]any{"resourceUri": resource}
+		meta["openai/outputTemplate"] = resource
 		meta["openai/widgetAccessible"] = true
 		if tool.appOnly {
 			ui["visibility"] = []string{"app"}
@@ -80,8 +86,12 @@ func addCardTool[In any](m *mcp.Server, tool cardTool, call func(context.Context
 		meta["ui"] = ui
 	}
 	openWorld := false
+	description := tool.description
+	if !tool.appOnly {
+		description += mcpserver.SpaceTargetHint
+	}
 	mcp.AddTool(m, &mcp.Tool{
-		Name: tool.name, Title: tool.title, Description: tool.description, Meta: meta,
+		Name: tool.name, Title: tool.title, Description: description, Meta: meta,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: !tool.write, OpenWorldHint: &openWorld},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		result, err := call(ctx, in)
@@ -95,7 +105,7 @@ type cardMessage string
 func (m cardMessage) Error() string { return string(m) }
 
 const (
-	errAccess  = cardMessage("Choose a Space with the required permission in Connected assistants.")
+	errAccess  = cardMessage("Access to this Space was refused. Check the required permission in Connected assistants before retrying.")
 	errLoad    = cardMessage("This item is unavailable. Reopen it and try again.")
 	errPreview = cardMessage("Could not review these changes. Check the fields and try again.")
 	errSave    = cardMessage("Could not verify the save. Reload the item to check the current values.")
@@ -162,9 +172,14 @@ func (s cardSession) signature(tool string, patch any, expiry string) string {
 }
 
 func (s cardSession) validates(tool string, patch any, proof string, now time.Time) bool {
+	until, ok := s.reviewProofExpiry(tool, patch, proof)
+	return ok && now.Before(until)
+}
+
+func (s cardSession) reviewProofExpiry(tool string, patch any, proof string) (time.Time, bool) {
 	expiry, signature, ok := strings.Cut(proof, ".")
 	unix, err := strconv.ParseInt(expiry, 10, 64)
-	return ok && err == nil && now.Before(time.Unix(unix, 0)) && len(signature) == 43 &&
+	return time.Unix(unix, 0), ok && err == nil && len(signature) == 43 &&
 		hmac.Equal([]byte(signature), []byte(s.signature(tool, patch, expiry)))
 }
 
@@ -196,7 +211,7 @@ var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 func registerBudget(m *mcp.Server, s cardSession, budget *BudgetService) {
 	addCardTool(m, cardTool{name: toolBudgetSummary, title: "Read budget summary",
-		description: "Read monthly expected and confirmed amounts by currency and activity for the specified Space. Keep the two columns separate, and never describe unavailable values as zero. Only use an explicit Space or an authorized unambiguous Family Space."},
+		description: "Read monthly expected and confirmed amounts by currency and activity for the specified Space. Keep the two columns separate, and never describe unavailable values as zero."},
 		func(ctx context.Context, in budgetInput) (*mcp.CallToolResult, error) {
 			if !s.allows(in.SpaceID, s.space.Budget) {
 				return nil, errAccess

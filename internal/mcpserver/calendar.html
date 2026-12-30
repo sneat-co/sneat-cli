@@ -89,6 +89,75 @@
       .event-draft .warn {
         margin-bottom: 12px;
       }
+      .saved-event-setup {
+        border-top: 1px solid var(--line);
+        padding-block-start: 12px;
+      }
+      .saved-event-setup h3 {
+        font-size: 14px;
+        margin: 8px 0 2px;
+      }
+      .saved-event-setup .note {
+        padding: 6px 0;
+      }
+      .saved-event-setup .note:empty {
+        padding: 0;
+      }
+      .setup-people {
+        padding: 0;
+        margin: 8px 0 0;
+        border: 0;
+        min-width: 0;
+      }
+      .setup-people legend {
+        padding: 0;
+        font-weight: 650;
+      }
+      .setup-existing {
+        display: block;
+        font-weight: 400;
+      }
+      .setup-person {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        min-height: 36px;
+        overflow-wrap: anywhere;
+      }
+      .setup-person input {
+        width: auto;
+        margin: 0;
+      }
+      .setup-cost {
+        display: grid;
+        gap: 8px;
+        grid-template-columns: minmax(0, 1fr) minmax(90px, auto);
+      }
+      .setup-cost select,
+      .setup-country select {
+        display: block;
+        max-width: 100%;
+        margin-top: 4px;
+        padding: 10px 6px;
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--sheet);
+      }
+      .setup-country label {
+        margin: 0;
+        max-width: 100%;
+        min-width: 0;
+      }
+      .setup-actions {
+        justify-content: flex-end;
+        margin-top: 8px;
+      }
+      .setup-actions[hidden] {
+        display: none;
+      }
       h1,
       h2,
       p {
@@ -151,7 +220,8 @@
         font-weight: 560;
       }
       button:focus-visible,
-      input:focus-visible {
+      input:focus-visible,
+      select:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
@@ -227,7 +297,7 @@
       }
       .item {
         display: grid;
-        grid-template-columns: 63px minmax(0, 1fr) 10px;
+        grid-template-columns: 68px minmax(0, 1fr) 10px;
         align-items: center;
         gap: 12px;
         width: 100%;
@@ -349,7 +419,9 @@
       }
       @media (max-width: 420px) {
         .week-controls button,
-        .compose-actions button {
+        .compose-actions button,
+        .setup-actions button,
+        .setup-person {
           min-height: 44px;
         }
         .week-controls button {
@@ -386,12 +458,14 @@
     </main>
     <script>
       "use strict";
+      /* currencyCountries */
       /* editorScript */
       /* calendarUpcoming */
       // Only speak the MCP Apps protocol to our embedding host. No cookies or network.
       const root = document.getElementById("root"),
         waiting = new Map(),
-        unresolvedDrafts = new Map();
+        unresolvedDrafts = new Map(),
+        savedEventSetups = new Map();
       let seq = 0,
         origin,
         caps = {},
@@ -402,6 +476,7 @@
         picked,
         busy = false,
         editorActive = false,
+        lastSavedEventSetup = null,
         agendaNeedsRefresh = false,
         created = false,
         draft = null,
@@ -494,7 +569,8 @@
             (dateOf(e.end) === d && (e.all_day || clock(e.end) !== "00:00")))
         );
       }
-      function showContext() {
+      function showContext(savedDetails) {
+        if (savedDetails) lastSavedEventSetup = savedDetails;
         if (!caps.updateModelContext) return;
         const selection = {
           space_id: args.space_id,
@@ -508,9 +584,9 @@
             start: picked.start,
             end: picked.end,
           });
-        ask("ui/update-model-context", {
-          structuredContent: { sneat_calendar_selection: selection },
-        }).catch(() => {});
+        const structuredContent = { sneat_calendar_selection: selection };
+        if (lastSavedEventSetup) structuredContent.sneat_saved_event_setup = lastSavedEventSetup;
+        ask("ui/update-model-context", { structuredContent }).catch(() => {});
       }
       function notice(text) {
         message = text;
@@ -628,10 +704,26 @@
         }
       }
       /* calendarCompose */
+      /* calendarSavedEvent */
+      function updateEventHeading(box, event, setup) {
+        const current = setup?.mode === "review" ? setup.review : setup?.view;
+        const local = current?.local_start_date;
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(local) && !Number.isNaN(Date.parse(local)) ? local : event.start;
+        const stamp = box.querySelector(".stamp");
+        stamp.replaceChildren(
+          fmt(day, { month: "short" }),
+          el("b", "", String(utc(day).getUTCDate())),
+          weekday(day),
+        );
+        box.querySelector("h1").textContent = (current?.title ?? event.title) || "Untitled event";
+        box.querySelector(".event-when").textContent =
+          fmt(day, { day: "numeric", month: "long", year: "numeric" }) + " · " + when(event);
+      }
       function detail() {
         const e = picked,
-          head = el("header");
-        if (!created) head.append(btn("‹ Week", () => selectEvent(null)));
+          head = el("header"),
+          setup = setupFor(e);
+        if (!created) head.append(setupLeaveButton("‹ Week", () => selectEvent(null), setup));
         head.append(
           el("div", "grow"),
           el(
@@ -639,27 +731,17 @@
             "badge",
             e.status === "cancelled"
               ? "Cancelled"
-              : created
+              : created || setup
                 ? "Saved to Sneat"
                 : "Event details",
           ),
         );
         const box = el("section", "detail"),
-          stamp = el("div", "stamp", fmt(e.start, { month: "short" })),
+          stamp = el("div", "stamp"),
           info = el("div", "grow");
-        stamp.append(
-          el("b", "", String(utc(e.start).getUTCDate())),
-          weekday(e.start),
-        );
         info.append(
-          el("h1", "", e.title || "Untitled event"),
-          el(
-            "p",
-            "",
-            fmt(e.start, { day: "numeric", month: "long", year: "numeric" }) +
-              " · " +
-              when(e),
-          ),
+          el("h1"),
+          el("p", "event-when"),
           el("small", "", zone()),
         );
         if (e.repeats_weekly_on?.length)
@@ -674,10 +756,12 @@
         else if (e.repeats)
           info.append(el("p", "note", "Part of a repeating event"));
         box.append(stamp, info);
+        updateEventHeading(box, e, setup);
         root.append(head, box);
+        if (setup) root.append(renderSavedEventSetup(setup));
         const foot = el("footer");
         if (created)
-          foot.append(btn("View week", () => loadDay(focusDay, { lookahead: true }), "primary"));
+          foot.append(setupLeaveButton("View week", () => loadDay(focusDay, { lookahead: true }), setup, setup ? "" : "primary"));
         if (e.link?.startsWith("https://sneat.app/space/"))
           foot.append(btn("Open in Sneat ↗", () => openEvent(e.link)));
         if (!created && page.happening_editor && e.event_id) {
@@ -868,10 +952,14 @@
             page = { ...page, access: next.access };
             if (draft.preview) renderDraft();
           } else if (draft.chatPending && !result.isError && isDraftConfirmation(next, draft.preview)) {
-            confirmDraft(next);
+            confirmDraft(next, result);
           }
           return;
         }
+        const existing = setupFor(picked), setupInit = result._meta?.sneat_saved_event;
+        if (!result.isError && existing && result.structuredContent?.event_id === existing.key.event_id &&
+            !result.structuredContent.removed_since && (!setupInit?.space_id || setupInit.space_id === existing.key.space_id) &&
+            (!setupInit?.create_token || setupInit.create_token === existing.key.create_token)) return;
         page = result.structuredContent;
         agendaNeedsRefresh = false;
         message = "";
@@ -891,6 +979,8 @@
         }
         created = !page.events;
         if (created) picked = page;
+        if (created && !args.space_id && setupInit?.space_id)
+          args = { ...args, space_id: setupInit.space_id };
         const today = todayInCalendar();
         const endedSunday = !created && today && args.to === today && args.from &&
           utc(today).getUTCDay() === 0 && args.from <= shift(today, -6);
@@ -900,6 +990,7 @@
           return;
         }
         if (!created) rememberRange(args, page);
+        else beginSavedEventSetup(result, picked);
         render();
         if (endedSunday) fillSelection(focusDay);
       }
@@ -931,6 +1022,8 @@
             draftDateToCheck = "";
             page = null;
             picked = null;
+            savedEventSetups.clear();
+            lastSavedEventSetup = null;
             notice("Opening your calendar…");
           }
           args = incoming;
@@ -938,7 +1031,7 @@
         if (!editorActive && m.method === "ui/notifications/tool-result") receive(m.params);
         if (m.method === "ui/notifications/tool-cancelled") {
           ignoreDraftResult = false;
-          if (draft) return;
+          if (draft || (created && picked)) return;
           editorActive = false;
           page = null;
           picked = null;

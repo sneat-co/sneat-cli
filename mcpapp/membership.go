@@ -73,22 +73,30 @@ func hasAlias(other map[string]any, names ...string) bool {
 }
 
 type grantedAccess struct {
-	general  map[string]string
-	debtus   map[string]string
-	contacts map[string]string
-	calendar map[string]string
-	budget   map[string]string
+	general     map[string]string
+	debtus      map[string]string
+	contacts    map[string]string
+	calendar    map[string]string
+	budget      map[string]string
+	savedEvents map[string]string
 }
 
 func (c Config) permissions(grant Grant) grantedAccess {
 	write := slices.Contains(strings.Fields(grant.Scope), writeScope)
-	return grantedAccess{
+	p := grantedAccess{
 		general:  accepted(grant.Spaces, true, write),
 		debtus:   accepted(grant.Debtus, c.RegisterDebtus != nil, write && c.RegisterDebtus != nil),
 		contacts: accepted(grant.Contacts, c.contactsReady(), write && c.contactsReady()),
 		calendar: accepted(grant.Calendar, false, write && c.calendarReady()),
 		budget:   accepted(grant.Budget, c.budgetReady(), false),
 	}
+	p.savedEvents = accepted(grant.Calendar, false, write && c.savedEventsReady())
+	for space := range p.savedEvents {
+		if p.general[space] != "write" {
+			delete(p.savedEvents, space)
+		}
+	}
+	return p
 }
 
 func accepted(choices map[string]string, read, write bool) map[string]string {
@@ -126,6 +134,8 @@ func (p grantedAccess) allows(name, id string) bool {
 		return p.contacts[id] == "write"
 	case toolHappeningOpen, toolHappeningPreview, toolHappeningSave:
 		return p.calendar[id] == "write"
+	case toolSavedEventOpen, toolSavedEventReview, toolSavedEventSave, toolSavedEventResult:
+		return p.savedEvents[id] == "write"
 	case toolBudgetSummary:
 		return p.budget[id] == "read"
 	case "events_list":

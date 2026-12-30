@@ -184,7 +184,7 @@ func TestLogout_RemoteFailureRetainsSelectedSession(t *testing.T) {
 	if _, err := flow.Run(context.Background(), io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := flow.Logout(context.Background()); err == nil || !revoke {
+	if err := flow.Logout(context.Background(), store.value); err == nil || !revoke {
 		t.Fatalf("Logout error=%v revoke=%v", err, revoke)
 	}
 	if !store.has {
@@ -225,7 +225,7 @@ func TestLogout_RefreshesExpiredSessionBeforeRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.value.ExpiresAt = time.Now().Add(-time.Minute)
-	if err := flow.Logout(context.Background()); err != nil {
+	if err := flow.Logout(context.Background(), store.value); err != nil {
 		t.Fatal(err)
 	}
 	if revoked != "refreshed-id" || store.has {
@@ -249,7 +249,7 @@ func TestLogout_RefreshFailureRetainsSelectedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.value.ExpiresAt = time.Now().Add(-time.Minute)
-	if err := flow.Logout(context.Background()); err == nil || !strings.Contains(err.Error(), "refresh failed") {
+	if err := flow.Logout(context.Background(), store.value); err == nil || !strings.Contains(err.Error(), "refresh failed") {
 		t.Fatalf("logout error=%v", err)
 	}
 	if !store.has {
@@ -384,10 +384,10 @@ func TestRun_ExchangeError(t *testing.T) {
 
 func TestLogout_NotConfigured(t *testing.T) {
 	var nilFlow *Flow
-	if err := nilFlow.Logout(context.Background()); err == nil || !strings.Contains(err.Error(), "not configured") {
+	if err := nilFlow.Logout(context.Background(), session.Session{}); err == nil || !strings.Contains(err.Error(), "not configured") {
 		t.Fatalf("err = %v, want not configured", err)
 	}
-	if err := (&Flow{}).Logout(context.Background()); err == nil || !strings.Contains(err.Error(), "not configured") {
+	if err := (&Flow{}).Logout(context.Background(), session.Session{}); err == nil || !strings.Contains(err.Error(), "not configured") {
 		t.Fatalf("err = %v, want not configured", err)
 	}
 }
@@ -401,7 +401,7 @@ func TestLogout_NoSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := flow.Logout(context.Background()); err == nil {
+	if err := flow.Logout(context.Background(), session.Session{}); err == nil {
 		t.Fatalf("expected error logging out with no stored session")
 	}
 }
@@ -420,7 +420,7 @@ func TestLogout_ExpiredWithoutRefresher(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.value.ExpiresAt = time.Now().Add(-time.Minute)
-	if err := flow.Logout(context.Background()); err == nil || !strings.Contains(err.Error(), "Firebase session refresher is required") {
+	if err := flow.Logout(context.Background(), store.value); err == nil || !strings.Contains(err.Error(), "Firebase session refresher is required") {
 		t.Fatalf("err = %v, want refresher required", err)
 	}
 }
@@ -460,7 +460,7 @@ func TestLogout_SaveRefreshedSessionFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.inner.(*memoryStore).value.ExpiresAt = time.Now().Add(-time.Minute)
-	if err := flow.Logout(context.Background()); err == nil || !strings.Contains(err.Error(), "save refreshed Firebase session before logout") {
+	if err := flow.Logout(context.Background(), store.inner.(*memoryStore).value); err == nil || !strings.Contains(err.Error(), "save refreshed Firebase session before logout") {
 		t.Fatalf("err = %v, want save-refreshed-session error", err)
 	}
 }

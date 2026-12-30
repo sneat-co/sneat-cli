@@ -132,6 +132,22 @@
     summary { cursor: pointer; font-weight: 650; padding: 5px 0; }
     .other-spaces > summary { margin-bottom: 6px; }
     .approval-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .currency-preference input, .currency-preference select {
+      display: block;
+      box-sizing: border-box;
+      max-width: 100%;
+      margin: 4px 0 8px;
+    }
+    .currency-preference input {
+      width: 7rem;
+      color: inherit;
+      background: Canvas;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 10px 14px;
+      font: inherit;
+    }
+    .currency-preference p:empty { display: none; }
     .review-access { margin: 0 0 8px; font-size: 0.875rem; overflow-wrap: anywhere; }
     .review-access ul { padding-inline-start: 1.25rem; margin: 0 0 8px; }
     article {
@@ -173,7 +189,8 @@
     <footer><a href="/mcp/connections">Manage assistant access</a></footer>
   </main>
   <script defer src="/mcp/sign-in.js" integrity="__SNEAT_SIGN_IN_INTEGRITY__"></script>
-  <script type="module">
+    <script type="module">
+    /* currencyCountries */
     const el = (id) => document.getElementById(id),
       rows = el("rows"),
       status = el("status"),
@@ -210,8 +227,9 @@
         frozen.forEach((control) => (control.disabled = true));
         b.disabled = true;
         status.textContent = "";
+        let outcome;
         try {
-          await action(b);
+          outcome = await action(b);
         } catch (error) {
           if ([
             "invalid_default_space", "invalid_space_access", "invalid_debtus_access",
@@ -224,9 +242,11 @@
             b.disabled = false;
           }
         } finally {
-          if (!connecting || !b.disabled || !b.isConnected) {
+          if (outcome !== "navigating") {
             frozen.forEach((control) => (control.disabled = false));
+            b.disabled = outcome === "completed";
             switchAccount.disabled = false;
+            if (outcome instanceof HTMLElement && outcome.isConnected) outcome.focus();
           }
         }
       };
@@ -245,6 +265,118 @@
       if (!result.ok) throw Error(body.error);
       return body;
     }
+    function renderCurrencySetup(parent) {
+      const section = node("section", parent);
+      section.className = "space-permissions currency-preference";
+      const h = node("h2", section, "Default currency");
+      h.tabIndex = -1;
+      const body = node("div", section);
+      const openStatus = node("p", section);
+      openStatus.setAttribute("role", "status");
+      const request = (action, data = {}) => post("grants", { query, currency_setup: { action, ...data } });
+      function collapsed(label) {
+        body.replaceChildren();
+        button(body, label, open);
+      }
+      async function open(trigger) {
+        openStatus.textContent = "";
+        try {
+          const review = await request("open");
+          show(review);
+        } catch {
+          openStatus.textContent = "Currency setup is unavailable. You can still allow access.";
+          return trigger;
+        }
+      }
+      function show(review) {
+        body.replaceChildren();
+        h.focus();
+        if (!review.proof) {
+          node("p", body, review.primary_currency ? "Your default is " + review.primary_currency + "." : "A default is already set in Sneat.");
+          return;
+        }
+        node("p", body, "Use this for future requests when a Space has no currency set.");
+        const fields = node("div", body), message = node("p", body), actions = node("div", body);
+        message.setAttribute("role", "status");
+        actions.className = "approval-actions";
+        function skip() {
+          collapsed("Set default currency");
+          body.querySelector("button").focus();
+        }
+        async function confirm(code) {
+          try {
+            await request("confirm", { currency: code, revision: review.revision, proof: review.proof });
+            body.replaceChildren();
+            node("p", body, "Default currency saved · " + code).setAttribute("role", "status");
+            h.focus();
+          } catch {
+            message.textContent = "Could not confirm the currency. Use an active currency code or reload this preference before trying again.";
+            let reload = actions.querySelector("[data-reload-currency]");
+            if (!reload) {
+              reload = button(actions, "Reload currency preference", open);
+              reload.dataset.reloadCurrency = "";
+            }
+            return reload;
+          }
+        }
+        function showSuggestion(code, country = "") {
+          fields.replaceChildren();
+          actions.replaceChildren();
+          message.textContent = "";
+          node("p", fields, (country ? "Suggested for " + country : "Suggested from your country") + " · " + code);
+          const use = button(actions, "Use " + code + " as my default", () => confirm(code));
+          button(actions, "Choose currency", chooseCurrency);
+          button(actions, "Skip", skip);
+          if (country) use.focus();
+        }
+        function chooseCurrency() {
+          fields.replaceChildren();
+          actions.replaceChildren();
+          message.textContent = "";
+          const label = node("label", fields, "Currency code"), code = node("input", label);
+          code.maxLength = 3;
+          code.autocapitalize = "characters";
+          code.placeholder = "EUR";
+          const save = button(actions, "Save default currency", () => confirm(code.value.trim().toUpperCase()));
+          code.oninput = () => { save.disabled = !/^[A-Z]{3}$/.test(code.value.trim().toUpperCase()); };
+          code.onkeydown = (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              if (!save.disabled) save.click();
+            }
+          };
+          code.oninput();
+          button(actions, "Skip", skip);
+          code.focus();
+        }
+        if (review.suggested_currency) {
+          showSuggestion(review.suggested_currency);
+          return;
+        }
+        const label = node("label", fields, "Country"), picker = node("select", label);
+        picker.setAttribute("aria-label", "Country");
+        populateCurrencyCountries(picker);
+        const suggest = button(actions, "Suggest currency", async () => {
+          try {
+            const result = await request("country", { country: picker.value });
+            if (result.suggested_currency) showSuggestion(result.suggested_currency, picker.selectedOptions[0].textContent);
+            else {
+              message.textContent = "No currency was suggested. Choose another country or enter a currency.";
+              return picker;
+            }
+          } catch {
+            message.textContent = "Could not look up a currency. Choose one manually or skip.";
+            return picker;
+          }
+        });
+        picker.onchange = () => { suggest.disabled = !picker.value; };
+        picker.onchange();
+        button(actions, "Choose currency", chooseCurrency);
+        button(actions, "Skip", skip);
+        picker.focus();
+      }
+      collapsed("Set default currency");
+    }
     function spaceKind(s) {
       const kind = s.type?.toLowerCase();
       return kind === "private" ? "personal" : kind;
@@ -261,8 +393,8 @@
         detail: "Read shares balances, names and transfer history including notes. Recording loans and repayments requires your confirmation." },
       { key: "contacts", label: "Contacts", read: "Read names", write: "Read & edit",
         detail: "Enable separately in each Space to show contact names. Edit access can update first names, last names and nicknames." },
-      { key: "calendar", label: "Happening editor", write: "View & edit happenings",
-        detail: "Shares this Space’s agenda and happening details, including descriptions, even without general access. Edit access lets the connected assistant update supported happenings." },
+      { key: "calendar", label: "Calendar", write: "View & edit calendar",
+        detail: "Allows the assistant to view this Space’s agenda and happening details, including descriptions, and to edit its happenings where the connection supports those features." },
       { key: "budget", label: "Budget", read: "Read summaries",
         detail: "Shares monthly expected and confirmed amounts by activity." },
     ];
@@ -271,7 +403,14 @@
       el("intro").textContent =
         "Review access for up to " + (data.offline ? "30 days" : "15 minutes") +
         ". Continue only if you started this connection.";
-      const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key]);
+      const setupOnly = data.saved_event_setup && !data.calendar;
+      const enabled = capabilities.filter(({ key }) => key === "spaces" || data[key] ||
+        (key === "calendar" && setupOnly)).map((item) => {
+        if (item.key !== "calendar" || !data.saved_event_setup) return item;
+        const setup = "Add participants with Contacts read and an expected cost on eligible saved Family events. Setup requires General access: Read & write.";
+        const current = setupOnly ? "This connection currently supports saved event setup only. " : "This connection supports the happening editor and saved event setup. ";
+        return { ...item, detail: item.detail + " " + current + setup };
+      });
       const general = new Map(Object.entries(data.suggested_general_access || {}));
       const choices = new Map(enabled.map(({ key }) => [key, key === "spaces" ? general : new Map()]));
       let defaultID = "", choseDefault = false;
@@ -294,17 +433,23 @@
         node("strong", note, label + ". ");
         note.append(detail);
       }
-      if (data.client === "ChatGPT" && data.write && (data.contacts || data.calendar))
-        node("p", help, "In ChatGPT, review edits in the card and choose Save changes when you’re ready.");
+      if (data.client === "ChatGPT" && data.write && (data.contacts || data.calendar || data.saved_event_setup))
+        node("p", help, "In ChatGPT, review and save edits in the card when you’re ready.");
 
       const primary = enabled.filter(({ key }) => key === "spaces" || key === "contacts");
       const optional = enabled.filter(({ key }) => key !== "spaces" && key !== "contacts");
+      const setupChoices = new Map();
       function permission(parent, space, capability) {
         const { key, label, read, write } = capability;
         const levels = choices.get(key);
         const group = node("fieldset", parent);
         node("legend", group, label);
         group.setAttribute("aria-label", label + " for " + name(space));
+        let setupHelp;
+        if (setupOnly && key === "calendar") {
+          setupHelp = node("p", group, "This connection currently supports saved event setup only. Requires General access: Read & write.");
+          setupHelp.id = "saved-event-requirement-" + space.space_id;
+        }
         const segments = node("div", group);
         segments.className = "segmented";
         const options = [["", "No access"]];
@@ -318,6 +463,10 @@
           radio.name = key + "-" + space.space_id;
           radio.value = level;
           radio.checked = (levels.get(space.space_id) || "") === level;
+          if (setupHelp && level === "write") {
+            radio.setAttribute("aria-describedby", setupHelp.id);
+            setupChoices.set(space.space_id, { radio, group });
+          }
           node("span", option, text);
           radio.onchange = () => {
             if (level) levels.set(space.space_id, level);
@@ -333,12 +482,13 @@
         const access = node("div", section);
         access.className = "primary-permissions";
         for (const capability of primary) permission(access, space, capability);
-        if (optional.length) {
+        const spaceOptional = optional.filter(({ key }) => !setupOnly || key !== "calendar" || spaceKind(space) === "family");
+        if (spaceOptional.length) {
           const extra = node("details", section);
           extra.className = "optional-permissions";
           const summary = node("summary", extra, "More permissions");
           summary.setAttribute("aria-label", "More permissions for " + name(space));
-          for (const capability of optional) permission(extra, space, capability);
+          for (const capability of spaceOptional) permission(extra, space, capability);
         }
       }
       const suggested = data.spaces.filter((s) => general.has(s.space_id));
@@ -352,6 +502,7 @@
         for (const space of remaining) spacePermissions(others, space);
       }
       if (!data.spaces.length) node("p", rows, "This account has no active Spaces.");
+      if (data.currency_setup) renderCurrencySetup(rows);
       const review = node("details", rows);
       review.className = "review-access";
       const count = node("summary", review);
@@ -365,12 +516,23 @@
         const permissions = Object.fromEntries([...choices].map(([key, levels]) => [key, Object.fromEntries(levels)]));
         const out = await post("consent", { query, ...permissions, default_space_id: defaultID });
         location.replace(out.redirect);
+        return "navigating";
       });
       approve.className = "primary";
       approve.setAttribute("aria-describedby", staleDefault.id);
-      button(actions, "Cancel", () => location.replace(data.cancel));
+      button(actions, "Cancel", () => {
+        location.replace(data.cancel);
+        return "navigating";
+      });
 
       function update(updateOptions = true) {
+        for (const [id, { radio, group }] of setupChoices) {
+          radio.disabled = general.get(id) !== "write";
+          if (radio.disabled && radio.checked) {
+            choices.get("calendar").delete(id);
+            group.querySelector('input[value=""]').checked = true;
+          }
+        }
         const eligible = data.spaces.filter((s) => general.has(s.space_id));
         const families = eligible.filter((s) => spaceKind(s) === "family");
         const personal = eligible.filter((s) => spaceKind(s) === "personal");
@@ -476,6 +638,7 @@
             button(row, "Disconnect", async (b) => {
               await post("disconnect", { id: c.id });
               b.textContent = "Disconnected";
+              return "completed";
             });
         }
         if (connections.length === 50)
