@@ -118,6 +118,7 @@ func TestFailureKinds_SignIn(t *testing.T) {
 		want mcpserver.Kind
 	}{
 		"nobody signed in":  {errors.New("no session"), mcpserver.KindSignIn},
+		"account changed":   {tokensrc.ErrAccountChanged, mcpserver.KindAccountChanged},
 		"sign-in ended":     {renewal(&sneatauth.StatusError{StatusCode: 400, Message: "TOKEN_EXPIRED"}), mcpserver.KindSignIn},
 		"outage":            {renewal(&sneatauth.StatusError{StatusCode: 503}), mcpserver.KindUnavailable},
 		"too many requests": {renewal(&sneatauth.StatusError{StatusCode: 429, Message: "RESOURCE_EXHAUSTED"}), mcpserver.KindUnavailable},

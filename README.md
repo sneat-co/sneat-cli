@@ -78,7 +78,9 @@ sneat mcp off      # refuse every call from now on
 ```
 
 The connection is off until you turn it on. Turning it on or off also works for an assistant that is
-running. The assistant starts `sneat mcp serve --stdio` itself.
+running. The assistant starts `sneat mcp serve --stdio` itself. The running connection stays bound
+to the first signed-in account it uses. After switching accounts, restart the assistant's local
+Sneat connection before using the new account.
 
 **What is sent where**
 

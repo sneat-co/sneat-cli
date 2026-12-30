@@ -42,6 +42,9 @@ func failure(err error) error {
 
 func kindOf(err error) mcpserver.Kind {
 	if e, ok := errors.AsType[*sneatapi.TokenError](err); ok {
+		if errors.Is(e, tokensrc.ErrAccountChanged) {
+			return mcpserver.KindAccountChanged
+		}
 		if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
 			return mcpserver.KindUnavailable
 		}

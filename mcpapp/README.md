@@ -14,9 +14,15 @@ connection can be revoked independently in **Connected assistants**.
   Review the selected permissions before approving the new connection.
   The Default Space picker lists only Spaces with general access. It suggests
   a sole enabled Family Space first, then a sole enabled Personal Space when
-  no Family Space is enabled. Explicit requests take priority. If a saved default
-  becomes unavailable, the assistant asks which Space to use.
-  Tools still require the selected Space ID and enforce its permissions.
+  no Family Space is enabled. The assistant uses an explicit destination first,
+  then the verified Space of a referenced item or draft, then the Space chosen
+  for new operations in the conversation, the configured default, or a single
+  eligible Family Space. A one-off destination leaves the default as set and
+  keeps follow-ups about the item in its Space. If the chosen Space is unavailable,
+  ambiguous, or lacks access, the assistant asks before using a different one.
+  When discovery is needed, the assistant lists Spaces once and reuses an
+  authorized exact Space ID for follow-ups in the same conversation and
+  connection. It discards this context on account or connection changes.
   General read includes notes. General write covers lists, calendars and
   assets. Debtus has its own optional access for each Space, with choices
   for balance and history access or for also recording loans and repayments.
@@ -103,7 +109,9 @@ Each authenticated MCP request reads one grant by key. Tool and resource
 discovery needs no membership reads. A permitted tool call checks the
 current active membership in one Space by key. A call outside its grant makes no Space lookup.
 The `spaces_list` tool checks each distinct Space in the grant once in a
-keyed batch, with a maximum of 100 membership reads. Separate product
+keyed batch, with a maximum of 100 membership reads. Subsequent requests with
+the known Space ID can call the target tool directly and still recheck current
+membership and permission. Separate product
 access is listed beside general access and never inherits it. Reading a balance adds one Debtus Space record read.
 Opening the person breakdown reads the balance record and one shared
 name directory when there are contacts. Exchange, refresh and disconnect
