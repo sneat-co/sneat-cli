@@ -18,7 +18,7 @@ const maxItems = 100
 // assistant that gave up waiting has no result to read this from.
 const forChanges = " One call takes at most 7 KB of text. If a call ends without any answer, the change may have been made: read the data first, and repeat the call only if the change is not there."
 
-const whichSpace = " Honor explicit Personal or other Space requests. Otherwise use the Family default_space_id from spaces_list. If missing or ambiguous, ask. Never switch Spaces to bypass permissions."
+const whichSpace = " Honor explicit Family, Personal or other Space requests. Match Family and Personal by type. Otherwise use default_space_id from spaces_list. If missing or ambiguous, ask. Never switch Spaces to bypass permissions."
 
 type spaceInput struct {
 	SpaceID string `json:"space_id" jsonschema:"from spaces_list"`
@@ -64,8 +64,9 @@ type assetSaveInput struct {
 }
 
 type spacesListOutput struct {
-	DefaultSpaceID string  `json:"default_space_id,omitempty" jsonschema:"The only connected Family Space. Use unless the person requested a specific Space. Permissions still apply."`
-	Spaces         []Space `json:"spaces"`
+	DefaultSpaceID          string  `json:"default_space_id,omitempty" jsonschema:"The default for requests without an explicit Space. Check the required permission in that Space."`
+	DefaultSpaceUnavailable bool    `json:"default_space_unavailable,omitempty" jsonschema:"The saved default is no longer available. Ask which Space to use."`
+	Spaces                  []Space `json:"spaces"`
 }
 
 type listsListOutput struct {
@@ -98,7 +99,9 @@ type listItemsSetDoneOutput struct {
 
 type eventCreateOutput struct {
 	CreatedEvent
-	Link string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Link       string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Access     string `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
+	SpaceTitle string `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
 }
 
 // The hints say what a tool can do at worst. No tool reaches beyond Sneat.
@@ -115,10 +118,10 @@ var (
 )
 
 // addTools adds every tool to m and returns their names.
-func (s *server) addTools(m *mcp.Server) map[string]bool {
+func (s *server) addTools(m *mcp.Server, spaceListGuidance string) map[string]bool {
 	names := make(map[string]bool)
 	add(m, s.hosted, names, "spaces_list", "List Spaces", readOnly,
-		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here."+whichSpace,
+		"Lists the Spaces that the person belongs to. A Space is a family or another group that shares lists, a calendar and assets. Every other tool needs a space_id from here."+whichSpace+spaceListGuidance,
 		s.spacesList)
 	add(m, s.hosted, names, "lists_list", "List lists", readOnly,
 		"Lists the lists of a Space, such as groceries, tasks, books and films."+whichSpace,
@@ -127,13 +130,13 @@ func (s *server) addTools(m *mcp.Server) map[string]bool {
 		"Reads a list, 100 items at a time. If the result has a next_cursor, the list goes on: call again to read the rest."+whichSpace,
 		s.listGet)
 	add(m, s.hosted, names, "list_items_add", "Add items to a list", adds,
-		"Adds items to a list. An item that is already on the list is not added again and keeps its quantity: if it was done, it is opened again, and if it was open, it is named in already_open. The other members of the Space see the items."+forChanges+whichSpace,
+		"Adds items to a list. An existing item is reopened if completed or named in already_open if already open. Reopening a priced item with a supplied quantity can change its quantity, and changing the unit clears its price. Omit quantity and unit to reopen using the stored amount. The other members of the Space see the items."+forChanges+whichSpace,
 		s.listItemsAdd)
 	add(m, s.hosted, names, "list_items_set_done", "Mark list items", changesIdempotent,
 		"Marks items of a list as done, for example bought, or opens them again."+forChanges+whichSpace,
 		s.listItemsSetDone)
 	add(m, s.hosted, names, "events_list", "List events", readOnly,
-		"Lists what is on in a Space from one date to another. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
+		"Lists what is on in a Space from one date to another. For a general calendar request without dates, use one call with from set to today and to set to seven calendar days after today in the Space's calendar time zone. Use the user's exact date range when supplied. A repeating event appears once for each time it takes place. A cancelled one is included with the status cancelled."+whichSpace,
 		s.eventsList)
 	add(m, s.hosted, names, "event_create", "Create an event", adds,
 		"Creates an event in the calendar of a Space, once or every week. The other members see it. Events without a time are not possible. If the person gave no end, ask, or use one hour and say so. There is no tool to cancel an event, so check the date, the time and the time zone first."+forChanges+whichSpace,
@@ -242,9 +245,29 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 	out.Spaces, err = read(ctx, s, onRecord, s.api.Spaces)
 	out.Spaces, out.DefaultSpaceID = PrioritizeSpaces(out.Spaces)
 	s.rememberSpaces(out.Spaces)
+	var general []Space
 	for i := range out.Spaces {
-		out.Spaces[i].Access = s.access[out.Spaces[i].ID]
+		permissions := s.spaces[out.Spaces[i].ID]
+		out.Spaces[i].Access = permissions.Access
+		out.Spaces[i].Debtus = permissions.Debtus
+		out.Spaces[i].Contacts = permissions.Contacts
+		out.Spaces[i].Calendar = permissions.Calendar
+		out.Spaces[i].Budget = permissions.Budget
+		if permissions.Access == "read" || permissions.Access == "write" {
+			general = append(general, out.Spaces[i])
+		}
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
+	}
+	if s.hosted {
+		switch {
+		case s.defaultSpaceID == "":
+			_, out.DefaultSpaceID = PrioritizeSpaces(general)
+		case slices.ContainsFunc(general, func(space Space) bool { return space.ID == s.defaultSpaceID }):
+			out.DefaultSpaceID = s.defaultSpaceID
+		default:
+			out.DefaultSpaceID = ""
+			out.DefaultSpaceUnavailable = true
+		}
 	}
 	return
 }
@@ -350,7 +373,9 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
 		f.text += " This Space may have no time zone of its own, so give a time_zone."
 	}
-	out.Access = s.access[in.SpaceID]
+	space := s.spaces[in.SpaceID]
+	out.Access, out.SpaceTitle = space.Access, space.Title
+	out.HappeningEditor = space.Calendar == "write"
 	for i := range out.Events {
 		out.Events[i].Link = s.link(in.SpaceID, "happening", out.Events[i].ID)
 	}
@@ -366,6 +391,8 @@ func (s *server) eventCreate(ctx context.Context, in eventCreateInput) (out even
 		return s.api.CreateEvent(ctx, s.operationID(requestID, in.OperationID), event)
 	})
 	out.CreatedEvent = created
+	space := s.spaces[in.SpaceID]
+	out.Access, out.SpaceTitle = space.Access, space.Title
 	if !created.Removed {
 		out.Link = s.link(in.SpaceID, "happening", created.ID)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -29,6 +30,12 @@ func fixture() Config {
 		},
 		Spaces: func(context.Context, string) ([]Space, error) {
 			return []Space{{ID: "one", Title: "Home", Type: "family"}, {ID: "two", Title: "Private", Type: "group"}}, nil
+		},
+		Space: func(_ context.Context, _, id string) (Space, error) {
+			if id == "one" {
+				return Space{ID: id, Title: "Home", Type: "family"}, nil
+			}
+			return Space{}, errInvalid
 		},
 		Invoke: func(uid string, r *http.Request) (any, int) {
 			if uid != "user" || r.Header.Get("Authorization") != "" {
@@ -164,7 +171,7 @@ func TestConnection(t *testing.T) {
 	requestTo(t, c, "/mcp", access, spaces, 401)
 	access = field(t, next, "access_token")
 	requestTo(t, c, "/mcp", access, spaces, 200)
-	c.Spaces = func(context.Context, string) ([]Space, error) { return nil, nil }
+	c.Space = func(context.Context, string, string) (Space, error) { return Space{}, errInvalid }
 	if strings.Contains(requestTo(t, c, "/mcp", access, spaces, 200), "Home") {
 		t.Fatal("membership not checked")
 	}
@@ -249,6 +256,9 @@ func TestUnavailable(t *testing.T) {
 		t.Fatal("owner cannot disconnect during membership outage")
 	}
 	requestTo(t, c, "/mcp/grants", "browser", request{Query: query().Encode()}, 503)
+	c.Space = func(context.Context, string, string) (Space, error) {
+		return Space{}, errors.New("membership unavailable")
+	}
 	requestTo(t, c, "/mcp", token, rpc("spaces_list", "{}"), 503)
 	c.Spaces = spaces
 	requestTo(t, c, "/mcp/revoke", "", url.Values{"token": {"malformed"}}, 200)
