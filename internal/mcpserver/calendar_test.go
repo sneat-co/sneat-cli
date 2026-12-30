@@ -47,3 +47,23 @@ func TestHostedSpaceProjectionAndEditorResource(t *testing.T) {
 	m := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "0.0.0"}, nil)
 	RegisterEditor(m)
 }
+
+func TestSavedDefaultNeedsCurrentGeneralAccess(t *testing.T) {
+	api := newFakeAPI()
+	api.spaces = []Space{{ID: "one", Type: "family"}, {ID: "two", Type: "personal"}}
+	opts := Options{
+		Hosted: true, HostedContactsAvailable: true, API: api, DefaultSpaceID: "two",
+		KnownSpaces: []Space{{ID: "one", Access: "read"}, {ID: "two", Access: "read"}},
+	}
+	session, _ := connect(t, opts)
+	if text, failed := call(t, session, "spaces_list", nil); failed || !strings.Contains(text, `"default_space_id":"two"`) {
+		t.Fatal(text)
+	}
+
+	opts.KnownSpaces[1] = Space{ID: "two", Contacts: "read"}
+	session, _ = connect(t, opts)
+	if text, failed := call(t, session, "spaces_list", nil); failed ||
+		strings.Contains(text, `"default_space_id"`) || !strings.Contains(text, `"default_space_unavailable":true`) {
+		t.Fatal(text)
+	}
+}

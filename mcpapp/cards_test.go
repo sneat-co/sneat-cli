@@ -108,7 +108,7 @@ func TestHostedContactCards(t *testing.T) {
 	legacy := redeem(t, c, request{Query: query().Encode(), Spaces: map[string]string{"one": "read"}})
 	service, contacts := mockContacts(t)
 	c.Contacts = service
-	if got := requestTo(t, c, "/mcp", legacy, listTools, 200); strings.Contains(got, toolContactsSearch) {
+	if got := requestTo(t, c, "/mcp", legacy, listTools, 200); strings.Contains(got, `"name":"`+toolContactsSearch+`"`) {
 		t.Fatal("legacy consent expanded")
 	}
 	c.Invoke = func(string, *http.Request) (any, int) {

@@ -1,4 +1,4 @@
-# Hosted Sneat MCP
+# Hosted Sneat App MCP
 
 The HTTP host mounts this package alongside the existing OAuth service. The
 local `sneat mcp on/off` switch affects only the local stdio server. A hosted
@@ -7,10 +7,14 @@ connection can be revoked independently in **Connected assistants**.
 - The public HTTP endpoint is `https://mcp.sneat.app/mcp`. Discovery is public.
   MCP requests require OAuth, including initialization and listing tools. The request origin is checked at the host.
 - Consent and connection management run on `https://auth.sneat.co/mcp`.
-  Google account selection is explicit. Every Space starts unselected.
-  Family and Personal appear first. One Family Space with general access is the
-  default for lists, calendar and assets. Explicit requests take priority. Multiple or missing
-  Family Spaces require clarification for an unqualified request.
+  Google account selection is explicit. On new consent, general access starts
+  selected for a sole Family Space and a sole Personal Space by type, including
+  legacy Private Spaces. The request's scope determines the suggested access level.
+  Review the selected permissions before approving the new connection.
+  The Default Space picker lists only Spaces with general access. It suggests
+  a sole enabled Family Space first, then a sole enabled Personal Space when
+  no Family Space is enabled. Explicit requests take priority. If a saved default
+  becomes unavailable, the assistant asks which Space to use.
   Tools still require the selected Space ID and enforce its permissions.
   General read includes notes. General write covers lists, calendars and
   assets. Debtus has its own optional access for each Space, with choices
@@ -64,6 +68,12 @@ existing connections. Calendar editing access also opens the calendar agenda
 for that Space. The grant stores choices, including Family contact edits,
 calendar edits and read-only budget with Personal off, and never stores raw
 credentials, contact details, amounts, entry contents or chat history.
+On 2026-12-30 the owner replied “Approve the per-connection default Space”.
+The same document stores one optional string, `DefaultSpaceID`, for example
+`home-42`. It must be one of the connection's Spaces with general access.
+Connections without this field keep the sole general-access Family fallback.
+The preference uses the existing grant and membership checks and adds no reads
+or writes.
 There is no shared growing record, new index or migration.
 
 Consent presents the full Space list and inserts one connection document.

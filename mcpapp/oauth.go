@@ -30,6 +30,7 @@ type Grant struct {
 	Calendar                                                          map[string]string `firestore:"Calendar,omitempty"`
 	Budget                                                            map[string]string `firestore:"Budget,omitempty"`
 	Debtus                                                            map[string]string `firestore:"Debtus,omitempty"`
+	DefaultSpaceID                                                    string            `firestore:"DefaultSpaceID,omitempty"`
 	Owner                                                             string
 	Client, Redirect, Scope, Resource                                 string
 	Created, Expires, CodeUntil, AccessUntil                          time.Time
