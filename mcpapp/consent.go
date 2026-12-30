@@ -27,6 +27,7 @@ func consentPage(w http.ResponseWriter) {
 
 // Connection is the safe projection returned to its owner.
 type Connection struct {
+	Debtus  map[string]string `json:"debtus,omitempty"`
 	ID      string            `json:"id"`
 	Client  string            `json:"client"`
 	Expires time.Time         `json:"expires"`
@@ -37,6 +38,7 @@ type Connection struct {
 }
 
 type request struct {
+	Debtus map[string]string
 	Query  string
 	ID     string
 	Cursor string
@@ -109,10 +111,10 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/mcp/grants" {
 		deny := url.Values{"error": {"access_denied"}, "state": {v.Get("state")}, "iss": {Issuer}}
 		spaces, _ = mcpserver.PrioritizeSpaces(spaces)
-		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline})
+		reply(w, 200, map[string]any{"cancel": v.Get("redirect_uri") + "?" + deny.Encode(), "client": clients[v.Get("client_id")].label, "spaces": spaces, "write": write, "offline": offline, "debtus": c.RegisterDebtus != nil})
 		return
 	}
-	if len(in.Spaces) < 1 || len(in.Spaces) > 100 {
+	if len(in.Spaces)+len(in.Debtus) < 1 || len(in.Spaces) > 100 || len(in.Debtus) > 100 {
 		reject(w, 400, "select_one_to_100_spaces")
 		return
 	}
@@ -126,10 +128,24 @@ func (c Config) manage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	count := len(in.Spaces)
+	for id, level := range in.Debtus {
+		if c.RegisterDebtus == nil || !member[id] || (level != "read" && (level != "write" || !write)) {
+			reject(w, 403, "invalid_debtus_access")
+			return
+		}
+		if in.Spaces[id] == "" {
+			count++
+		}
+	}
+	if count > 100 {
+		reject(w, 400, "select_one_to_100_spaces")
+		return
+	}
 	now := time.Now().UTC()
 	id := rand.Text()
 	code, hash := issue("c", id)
-	g := Grant{Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"), Scope: v.Get("scope"), Resource: Resource, Spaces: in.Spaces, Created: now, Expires: now.Add(30 * 24 * time.Hour), CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge")}
+	g := Grant{Debtus: in.Debtus, Owner: uid, Client: v.Get("client_id"), Redirect: v.Get("redirect_uri"), Scope: v.Get("scope"), Resource: Resource, Spaces: in.Spaces, Created: now, Expires: now.Add(30 * 24 * time.Hour), CodeUntil: now.Add(5 * time.Minute), CodeHash: hash, Challenge: v.Get("code_challenge")}
 	if !offline {
 		g.Expires = now.Add(15 * time.Minute)
 	}

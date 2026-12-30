@@ -71,7 +71,7 @@ func project(uid string, records []record.Record) ([]Connection, error) {
 		if pending {
 			until = g.CodeUntil
 		}
-		page = append(page, Connection{Pending: pending, ID: rec.Key().ID.(string), Client: clients[g.Client].label, Created: g.Created, Expires: until, Revoked: g.Revoked, Spaces: g.Spaces})
+		page = append(page, Connection{Pending: pending, ID: rec.Key().ID.(string), Client: clients[g.Client].label, Created: g.Created, Expires: until, Revoked: g.Revoked, Spaces: g.Spaces, Debtus: g.Debtus})
 	}
 	return page, nil
 }

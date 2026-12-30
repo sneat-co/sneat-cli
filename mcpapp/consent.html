@@ -53,6 +53,9 @@
       color: Canvas;
       border-color: transparent;
     }
+    fieldset { border: 0; min-width: 0; padding: 0; margin: 20px 0; }
+    legend { font-weight: 650; overflow-wrap: anywhere; }
+    fieldset label { flex-wrap: wrap; }
     label,
     article {
       border-top: 1px solid var(--line);
@@ -175,7 +178,8 @@
           "Choose up to 100 Spaces for up to " +
           (data.offline ? "30 days" : "15 minutes") +
           ". Read access includes lists, calendar and assets, including notes. Changes are visible to other members. Only continue if you started this connection.";
-        const selected = new Map();
+        if (data.debtus) node("p", rows, "Debtus is optional. Read shares Space balances, names and transfer history including notes. Recording adds loans and repayments after review. It does not send money.");
+        const selected = new Set(), general = new Map(), debts = new Map();
         const guidance = node("p", rows);
         guidance.setAttribute("role", "status");
         const updateDefault = () => {
@@ -191,19 +195,30 @@
         };
         updateDefault();
         for (const s of data.spaces) {
-          const row = node("label", rows);
-          node("span", row, name(s));
-          const control = node("select", row);
-          control.add(new Option("No access", ""));
-          control.add(new Option("Read only", "read"));
-          if (data.write) control.add(new Option("Read & write", "write"));
-          control.onchange = () => {
-            if (control.value) selected.set(s.space_id, control.value);
-            else selected.delete(s.space_id);
-            updateDefault();
-            approve.disabled = !selected.size || selected.size > 100;
-            approve.textContent = "Allow access (" + selected.size + ")";
+          const id = s.space_id;
+          const choose = (label, choices, writeLabel, parent = rows) => {
+            const row = node("label", parent);
+            node("span", row, label);
+            const control = node("select", row);
+            control.add(new Option("No access", ""));
+            control.add(new Option("Read only", "read"));
+            if (data.write) control.add(new Option(writeLabel, "write"));
+            control.onchange = () => {
+              if (control.value) choices.set(id, control.value);
+              else choices.delete(id);
+              if (general.has(id) || debts.has(id)) selected.add(id);
+              else selected.delete(id);
+              updateDefault();
+              approve.disabled = !selected.size || selected.size > 100;
+              approve.textContent = "Allow access (" + selected.size + ")";
+            };
           };
+          if (data.debtus) {
+            const group = node("fieldset", rows);
+            node("legend", group, name(s));
+            choose("Lists, calendar & assets", general, "Read & write", group);
+            choose("Debtus", debts, "Read & record", group);
+          } else choose(name(s), general, "Read & write");
         }
         if (!data.spaces.length)
           node("p", rows, "This account has no active Spaces.");
@@ -212,7 +227,8 @@
           try {
             const out = await post("consent", {
               query,
-              spaces: Object.fromEntries(selected),
+              spaces: Object.fromEntries(general),
+              debtus: Object.fromEntries(debts),
             });
             location.replace(out.redirect);
           } finally {
@@ -256,7 +272,7 @@
           node(
             "small",
             desc,
-            Object.entries(c.spaces)
+            Object.entries(c.spaces || {}).concat(Object.entries(c.debtus || {}).map(([id, level]) => [id, "Debtus " + level]))
               .map(
                 ([id, level]) =>
                   (names.get(id) || "Unavailable Space") + " · " + level,

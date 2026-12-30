@@ -5,6 +5,8 @@ package mcpapp
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"io"
@@ -33,11 +35,16 @@ type Space = mcpserver.Space
 // facades. Invoke only receives internally generated requests. No credential,
 // caller header or caller-selected destination is passed to the product.
 type Config struct {
-	OriginSecret []byte
-	Store        Store
-	Verify       func(context.Context, string) (string, error)
-	Spaces       func(context.Context, string) ([]Space, error)
-	Invoke       func(string, *http.Request) (any, int)
+	// RegisterDebtus receives live per-Space permissions, titles and a key scoped
+	// to this connection. The maps are empty when registering for discovery.
+	RegisterDebtus func(*mcp.Server, string, map[string]string, []byte, map[string]string)
+	OriginSecret   []byte
+	Store          Store
+	Verify         func(context.Context, string) (string, error)
+	Spaces         func(context.Context, string) ([]Space, error)
+	// Space optionally overrides CurrentSpace for the host's keyed membership check.
+	Space  func(context.Context, string, string) (Space, error)
+	Invoke func(string, *http.Request) (any, int)
 }
 
 // Register exposes explicit routes rather than a catch-all on a shared host.
@@ -121,32 +128,44 @@ func (c Config) serveTools(w http.ResponseWriter, r *http.Request) {
 		challenge(w, r)
 		return
 	}
-	spaces, err := c.Spaces(r.Context(), grant.Owner)
+	in, err := toolCall(r)
+	if err != nil {
+		reject(w, http.StatusRequestEntityTooLarge, "invalid_request_body")
+		return
+	}
+	permissions := c.permissions(grant)
+	selected, err := c.selectSpaces(r.Context(), grant.Owner, permissions, in)
 	if err != nil {
 		reject(w, 503, "temporarily_unavailable")
 		return
 	}
-	selected := []Space{}
-	permitted := map[string]string{}
-	for _, space := range spaces {
-		if access := grant.Spaces[space.ID]; access == "read" || access == "write" {
-			space.Access = access
-			selected = append(selected, space)
-			permitted[space.ID] = access
+	transport := &localTransport{owner: grant.Owner, invoke: c.Invoke, spaces: selected, permitted: map[string]string{}}
+	debts, titles := map[string]string{}, map[string]string{}
+	for _, space := range selected {
+		transport.permitted[space.ID] = space.Access
+		if strings.HasPrefix(in.Name, "debtus_") && space.Debtus != "" {
+			debts[space.ID] = space.Debtus
+			title := strings.TrimSpace(space.Title)
+			if title == "" {
+				title = space.Type
+			}
+			titles[space.ID] = title
 		}
 	}
-	transport := &localTransport{owner: grant.Owner, invoke: c.Invoke, spaces: selected, permitted: permitted}
-	serveSession(w, r, transport, selected)
-}
-
-const authChallenge = `Bearer resource_metadata="` + metadata + `", scope="sneat:spaces:read sneat:spaces:write offline_access", error="invalid_token", error_description="Connect Sneat to continue"`
-
-func serveSession(w http.ResponseWriter, r *http.Request, transport *localTransport, selected []Space) {
 	client := sneatapi.New("https://sneat.invalid/v0/", nil, &http.Client{Transport: transport})
 	server := mcpserver.New(mcpserver.Options{API: mcpapi.New(client), Version: "1.0.0", Hosted: true, KnownSpaces: selected, SignInHelp: "Reconnect Sneat from the assistant's settings."})
+	if len(permissions.debtus) != 0 {
+		mac := hmac.New(sha256.New, c.OriginSecret)
+		mac.Write([]byte("sneat/debtus/review/1/" + id))
+		// The product gets a write-capable map only for this call's live Space.
+		// Keep discovery available with empty maps and no membership reads.
+		c.RegisterDebtus(server, grant.Owner, debts, mac.Sum(nil), titles)
+	}
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10})
 	h.ServeHTTP(w, r)
 }
+
+const authChallenge = `Bearer resource_metadata="` + metadata + `", scope="sneat:spaces:read sneat:spaces:write offline_access", error="invalid_token", error_description="Connect Sneat to continue"`
 
 func challenge(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("WWW-Authenticate", authChallenge)

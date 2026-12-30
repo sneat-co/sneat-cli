@@ -244,6 +244,7 @@ func (s *server) spacesList(ctx context.Context, _ struct{}) (out spacesListOutp
 	s.rememberSpaces(out.Spaces)
 	for i := range out.Spaces {
 		out.Spaces[i].Access = s.access[out.Spaces[i].ID]
+		out.Spaces[i].Debtus = s.debtus[out.Spaces[i].ID]
 		out.Spaces[i].Link = s.link(out.Spaces[i].ID)
 	}
 	return

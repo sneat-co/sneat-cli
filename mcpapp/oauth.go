@@ -26,6 +26,7 @@ type Store interface {
 }
 
 type Grant struct {
+	Debtus                                                            map[string]string `firestore:"Debtus,omitempty"`
 	Owner                                                             string
 	Client, Redirect, Scope, Resource                                 string
 	Created, Expires, CodeUntil, AccessUntil                          time.Time

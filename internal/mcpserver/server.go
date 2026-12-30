@@ -46,6 +46,7 @@ type Options struct {
 }
 
 type server struct {
+	debtus     map[string]string
 	access     map[string]string
 	hosted     bool
 	api        API
@@ -68,7 +69,7 @@ type server struct {
 // them.
 func New(o Options) *mcp.Server {
 	s := &server{
-		access: make(map[string]string), hosted: o.Hosted, api: o.API, appURL: o.AppURL, signInHelp: o.SignInHelp, gate: o.Gate, count: o.Count, clock: o.Clock,
+		debtus: make(map[string]string), access: make(map[string]string), hosted: o.Hosted, api: o.API, appURL: o.AppURL, signInHelp: o.SignInHelp, gate: o.Gate, count: o.Count, clock: o.Clock,
 		changes: make(map[changeKey]*openChange), spaceTypes: make(map[string]string),
 	}
 	if s.appURL == "" {
@@ -85,7 +86,7 @@ func New(o Options) *mcp.Server {
 	}
 	guidance := instructions
 	if o.Hosted {
-		guidance += " Use a fresh operation_id UUID per new change. Reuse it for retries, even across sessions. For calendar questions, show the interactive agenda and summarize only the highlights."
+		guidance += " Use a fresh operation_id UUID per new change. Reuse it for retries, even across sessions. For Debtus use only separately enabled Spaces. Extract known details, ask only for missing or ambiguous ones, never treat a draft as a saved record, and show history only when requested. For calendar questions, show the interactive agenda and summarize only the highlights."
 	}
 	m := mcp.NewServer(
 		&mcp.Implementation{Name: "sneat", Title: "Sneat", Version: o.Version, WebsiteURL: s.appURL},
@@ -95,6 +96,7 @@ func New(o Options) *mcp.Server {
 		})
 	for _, space := range o.KnownSpaces {
 		s.access[space.ID] = space.Access
+		s.debtus[space.ID] = space.Debtus
 	}
 	s.rememberSpaces(o.KnownSpaces)
 	registerCalendar(m)
