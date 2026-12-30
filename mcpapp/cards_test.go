@@ -447,7 +447,12 @@ func TestProofExpiryAndRoutingClassification(t *testing.T) {
 	}
 	hidden := map[string]bool{}
 	for _, tool := range page.Result.Tools {
-		if ui, ok := tool.Meta["ui"].(map[string]any); ok && ui["visibility"] != nil {
+		ui, _ := tool.Meta["ui"].(map[string]any)
+		if tool.Name == "event_create" || tool.Name == "events_list" {
+			if !reflect.DeepEqual(ui["visibility"], []any{"model", "app"}) || tool.Meta["openai/widgetAccessible"] != true {
+				t.Fatalf("calendar tool unavailable to app: %+v", tool)
+			}
+		} else if ui["visibility"] != nil {
 			if tool.Meta["openai/visibility"] != "private" || !reflect.DeepEqual(ui["visibility"], []any{"app"}) {
 				t.Fatalf("model can see app-only tool: %+v", tool)
 			}

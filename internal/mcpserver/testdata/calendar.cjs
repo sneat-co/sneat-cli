@@ -3,7 +3,8 @@ const { chromium } = require("playwright");
 const fs = require("node:fs"),
   path = require("node:path"),
   assert = require("node:assert/strict");
-const html = fs.readFileSync(path.join(__dirname, "../calendar.html"), "utf8");
+const html = fs.readFileSync(path.join(__dirname, "../calendar.html"), "utf8")
+  .replace("/* calendarCompose */", fs.readFileSync(path.join(__dirname, "../calendar-compose.js"), "utf8"));
 const input = {
   space_id: "sample",
   from: "2026-12-28",
@@ -19,6 +20,8 @@ const sample = {
   link: "https://sneat.app/space/group/sample/happening/event",
 };
 const agenda = {
+  access: "write",
+  space_title: "Harbor Runners",
   time_zone: input.time_zone,
   events: [
     sample,
@@ -41,7 +44,7 @@ const agenda = {
   ],
   unreadable: [],
 };
-async function run(browser, width, theme) {
+async function mount(browser, width, theme, capabilities = { updateModelContext: {}, serverTools: {} }, initial = agenda) {
   const page = await browser.newPage({ viewport: { width, height: 700 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -49,7 +52,7 @@ async function run(browser, width, theme) {
     '<style>body{margin:0}iframe{display:block;border:0;width:100%;height:60px}</style><iframe sandbox="allow-scripts"></iframe>',
   );
   await page.evaluate(
-    ({ html, input, agenda, theme }) => {
+    ({ html, input, initial, theme, capabilities }) => {
       const frame = document.querySelector("iframe");
       window.sent = [];
       window.send = (method, params) =>
@@ -59,11 +62,12 @@ async function run(browser, width, theme) {
         );
       window.show = (data) =>
         send("ui/notifications/tool-result", { structuredContent: data });
+      window.reply = (id, fields) => frame.contentWindow.postMessage({ jsonrpc: "2.0", id, ...fields }, "*");
       addEventListener("message", ({ data: m }) => {
         sent.push(m);
         if (m.method === "ui/notifications/initialized") {
           send("ui/notifications/tool-input", { arguments: input });
-          show(agenda);
+          show(initial);
         }
         if (m.method === "ui/notifications/size-changed")
           frame.style.height = m.params.height + "px";
@@ -71,25 +75,28 @@ async function run(browser, width, theme) {
         let result = {};
         if (m.method === "ui/initialize")
           result = {
-            hostCapabilities: { updateModelContext: {}, message: {} },
+            hostCapabilities: capabilities,
             hostContext: { theme },
           };
-        if (m.method === "tools/call")
+        if (m.method === "tools/call" && m.params.name === "event_create") return;
+        if (m.method === "tools/call") {
+          const { from, to } = m.params.arguments;
+          const eventDay = window.saved?.start.slice(0, 10);
           result = {
             structuredContent: {
               time_zone: input.time_zone,
-              events: [],
+              access: initial.access,
+              space_title: initial.space_title,
+              events: eventDay >= from && eventDay <= to ? [window.saved] : [],
               unreadable: [],
             },
           };
-        frame.contentWindow.postMessage(
-          { jsonrpc: "2.0", id: m.id, result },
-          "*",
-        );
+        }
+        reply(m.id, { result });
       });
       frame.srcdoc = html;
     },
-    { html, input, agenda, theme },
+    { html, input, initial, theme, capabilities },
   );
   const f = page.frameLocator("iframe"),
     click = (name) => f.getByRole("button", { name }).click({ timeout: 3000 }),
@@ -102,9 +109,12 @@ async function run(browser, width, theme) {
           path: path.join(process.env.PREVIEW_DIR, `${scene}-${width}-${theme}.png`),
         });
     };
-  await f
-    .getByRole("button", { name: /Swim practice/ })
-    .waitFor({ timeout: 4000 });
+  await f.getByRole("button", { name: /Swim practice/ }).waitFor({ timeout: 4000 });
+  return { page, f, click, shot, errors };
+}
+
+async function run(browser, width, theme) {
+  const { page, f, click, shot, errors } = await mount(browser, width, theme);
   await shot("week");
   assert.deepEqual(await f.locator("main").evaluate((main) => {
     const header = main.querySelector("header"),
@@ -145,15 +155,79 @@ async function run(browser, width, theme) {
   await f.getByLabel("Event title").fill("Discard this");
   await shot("compose");
   const cancel = await f.getByRole("button", { name: "Cancel" }).boundingBox(),
-    review = await f.getByRole("button", { name: "Review in chat" }).boundingBox();
+    review = await f.getByRole("button", { name: "Review event" }).boundingBox();
   assert(cancel.y === review.y && cancel.x + cancel.width <= review.x);
   await click("Cancel");
   assert(await f.getByRole("button", { name: "Plan event" }).evaluate((e) => e === document.activeElement));
   assert.equal(await page.evaluate(() => sent.filter((m) => m.method === "ui/message").length), 0);
   await click("Plan event");
-  await f.getByLabel("Event title").fill("Picnic");
-  await click("Review in chat");
-  await f.getByText(/Draft sent/).waitFor();
+  await f.getByLabel("Event title").fill("Picnic <team>");
+  await f.getByLabel("Date", { exact: true }).fill("2027-01-15");
+  await f.getByLabel("Start").fill("23:30");
+  await page.evaluate(({ input, agenda }) => {
+    send("ui/notifications/tool-input", { arguments: { ...input, from: "2027-01-01" } });
+    show(agenda);
+  }, { input, agenda });
+  assert.equal(await f.getByLabel("Event title").inputValue(), "Picnic <team>");
+  assert(await f.getByLabel("Start").evaluate((e) => e === document.activeElement));
+  await click("Review event");
+  const heading = f.getByRole("heading", { name: "Picnic <team>" });
+  await heading.waitFor();
+  assert(await heading.evaluate((e) => e === document.activeElement));
+  await f.getByText("Friday, 15 January 2027", { exact: true }).waitFor();
+  await f.getByText("23:30 – Saturday, 16 January 2027, 00:30").waitFor();
+  await f.getByText("Harbor Runners · Europe/Dublin").waitFor();
+  await f.getByText("Nothing has been saved yet.").waitFor();
+  await shot("review");
+  const createCalls = () => page.evaluate(() => sent.filter((m) => m.params?.name === "event_create"));
+  const countCreates = (count) => page.waitForFunction((count) =>
+    sent.filter((m) => m.params?.name === "event_create").length === count, count);
+  assert.equal((await createCalls()).length, 0);
+  await click("Edit");
+  assert.equal(await f.getByLabel("Event title").inputValue(), "Picnic <team>");
+  assert.equal(await f.getByLabel("Date", { exact: true }).inputValue(), "2027-01-15");
+  assert.equal(await f.getByLabel("Start").inputValue(), "23:30");
+  await click("Review event");
+  await click("Save event");
+  await countCreates(1);
+  const [rejected] = await createCalls();
+  await page.evaluate((id) => reply(id, { result: {
+    isError: true,
+    _meta: { sneat_event_create_error: "invalid" },
+    content: [{ type: "text", text: "Choose a time outside the clock change." }],
+  } }), rejected.id);
+  await f.getByText("Choose a time outside the clock change.").waitFor();
+  await click("Edit");
+  assert.equal(await f.getByLabel("Start").inputValue(), "23:30");
+  await click("Review event");
+  await f.getByRole("button", { name: "Save event" }).evaluate((e) => { e.click(); e.click(); });
+  await countCreates(2);
+  const [, uncertain] = await createCalls();
+  await page.evaluate((id) => reply(id, { error: { code: -32603, message: "Lost reply" } }), uncertain.id);
+  await f.getByText(/hasn’t confirmed the save/).waitFor();
+  await shot("retry");
+  assert.equal(await f.getByRole("button", { name: "Edit" }).count(), 0);
+  await click("Retry save");
+  await countCreates(3);
+  const [, , retry] = await createCalls();
+  assert.deepEqual(retry.params.arguments, uncertain.params.arguments);
+  assert.notEqual(retry.params.arguments.operation_id, rejected.params.arguments.operation_id);
+  assert.deepEqual(retry.params.arguments, {
+    operation_id: retry.params.arguments.operation_id, title: "Picnic <team>",
+    space_id: "sample", time_zone: "Europe/Dublin", start: "2027-01-15T23:30", end: "2027-01-16T00:30",
+  });
+  assert.match(retry.params.arguments.operation_id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  const saved = { ...retry.params.arguments, event_id: "created", link: sample.link };
+  await page.evaluate(({ id, saved }) => reply(id, { result: { structuredContent: saved } }), { id: retry.id, saved });
+  await f.getByText("Saved to Sneat").waitFor();
+  assert(await heading.evaluate((e) => e === document.activeElement));
+  await shot("saved");
+  await click("View week");
+  await f.getByText(/confirmed the save/).waitFor();
+  await page.evaluate((event) => { window.saved = event; }, saved);
+  await click("View week");
+  await f.getByRole("heading", { name: "Friday 15 Jan" }).waitFor();
+  await f.getByRole("button", { name: /Picnic <team>/ }).waitFor();
   await f.getByRole("button", { name: "Next week" }).press("Enter");
   await f.getByText("No events scheduled.").waitFor();
   assert.equal(await f.getByText("0 scheduled").count(), 0);
@@ -173,8 +247,6 @@ async function run(browser, width, theme) {
     sample,
   );
   await f.getByText("Every Wed, Fri").waitFor();
-  await click("View week");
-  await f.getByText("No events scheduled.").waitFor();
   await page.evaluate(() =>
     show({
       time_zone: "Europe/Dublin",
@@ -200,22 +272,35 @@ async function run(browser, width, theme) {
       (m) => m.method === "ui/open-link" && m.params.url === sample.link,
     ),
   );
-  assert(
-    calls.some(
-      (m) =>
-        m.method === "ui/message" &&
-        m.params.content[0].text.includes("2027-01-01T10:00"),
-    ),
-  );
+  assert(!calls.some((m) => m.method === "ui/message"));
   assert.deepEqual(
     calls
-      .filter((m) => m.method === "tools/call")
+      .filter((m) => m.params?.name === "events_list")
       .map((m) => [m.params.name, m.params.arguments.from]),
     [
-      ["events_list", "2027-01-04"],
-      ["events_list", "2026-12-28"],
+      ["events_list", "2027-01-11"],
+      ["events_list", "2027-01-11"],
+      ["events_list", "2027-01-18"],
     ],
   );
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+async function fallback(browser) {
+  const { page, f, click, errors } = await mount(browser, 320, "light", { message: {} }, { ...agenda, access: undefined });
+  await click("Plan event");
+  await f.getByLabel("Event title").fill("Local draft");
+  await click("Review event");
+  assert.equal(await f.getByRole("button", { name: "Save event" }).count(), 0);
+  await click("Send draft to chat");
+  await f.getByText("Draft sent. Confirm in chat to save the event.").waitFor();
+  await f.getByRole("heading", { name: "Local draft" }).waitFor();
+  const calls = await page.evaluate(() => sent);
+  assert(!calls.some((m) => m.method === "tools/call"));
+  assert.equal(calls.filter((m) => m.method === "ui/message").length, 1);
+  assert(!calls.find((m) => m.method === "ui/message").params.content[0].text.includes("operation_id"));
+  await click("Back to calendar");
   assert.deepEqual(errors, []);
   await page.close();
 }
@@ -227,6 +312,8 @@ async function run(browser, width, theme) {
         await run(browser, width, theme);
         console.log(`Calendar passed at ${width}px in ${theme} mode`);
       }
+    await fallback(browser);
+    console.log("Local chat fallback passed");
   } finally {
     await browser.close();
   }

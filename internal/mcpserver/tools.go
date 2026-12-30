@@ -98,7 +98,9 @@ type listItemsSetDoneOutput struct {
 
 type eventCreateOutput struct {
 	CreatedEvent
-	Link string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Link       string `json:"link,omitempty" jsonschema:"the event in the Sneat App"`
+	Access     string `json:"access,omitempty" jsonschema:"Hosted permission for the event's Space."`
+	SpaceTitle string `json:"space_title,omitempty" jsonschema:"The event's Space name, written by a person."`
 }
 
 // The hints say what a tool can do at worst. No tool reaches beyond Sneat.
@@ -362,8 +364,9 @@ func (s *server) eventsList(ctx context.Context, in eventsListInput) (out Events
 	if f, ok := err.(*failure); ok && f.kind == KindInvalid && in.TimeZone == "" {
 		f.text += " This Space may have no time zone of its own, so give a time_zone."
 	}
-	out.Access = s.spaces[in.SpaceID].Access
-	out.HappeningEditor = s.spaces[in.SpaceID].Calendar == "write"
+	space := s.spaces[in.SpaceID]
+	out.Access, out.SpaceTitle = space.Access, space.Title
+	out.HappeningEditor = space.Calendar == "write"
 	for i := range out.Events {
 		out.Events[i].Link = s.link(in.SpaceID, "happening", out.Events[i].ID)
 	}
@@ -379,6 +382,8 @@ func (s *server) eventCreate(ctx context.Context, in eventCreateInput) (out even
 		return s.api.CreateEvent(ctx, s.operationID(requestID, in.OperationID), event)
 	})
 	out.CreatedEvent = created
+	space := s.spaces[in.SpaceID]
+	out.Access, out.SpaceTitle = space.Access, space.Title
 	if !created.Removed {
 		out.Link = s.link(in.SpaceID, "happening", created.ID)
 	}

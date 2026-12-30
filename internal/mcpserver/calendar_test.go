@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -19,13 +20,39 @@ func TestCalendarUI(t *testing.T) {
 		if ok != want || ok && ui["resourceUri"] != calendarURI {
 			t.Fatalf("unexpected UI for %s", tool.Name)
 		}
+		if want && (!reflect.DeepEqual(ui["visibility"], []any{"model", "app"}) || tool.Meta["openai/widgetAccessible"] != true) {
+			t.Fatalf("calendar UI cannot call %s: %v", tool.Name, tool.Meta)
+		}
 	}
 	res, err := client.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: calendarURI})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Contents) != 1 || res.Contents[0].MIMEType != appMIME || !strings.Contains(res.Contents[0].Text, "ui/update-model-context") {
+	if len(res.Contents) != 1 || res.Contents[0].MIMEType != appMIME || !strings.Contains(res.Contents[0].Text, "ui/update-model-context") || !strings.Contains(res.Contents[0].Text, "function saveDraft(") {
 		t.Fatal("missing MCP App")
+	}
+}
+
+func TestHostedCalendarSpaceAndValidation(t *testing.T) {
+	client, _ := connect(t, Options{Hosted: true, API: newFakeAPI(), KnownSpaces: []Space{
+		{ID: "f1", Type: "family", Title: "Sample Space", Access: "write"},
+	}})
+	checkSpace := func(name string, input map[string]any) {
+		t.Helper()
+		res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: input})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %v", name, res, err)
+		}
+		if got := res.StructuredContent.(map[string]any); got["space_title"] != "Sample Space" || got["access"] != "write" {
+			t.Fatalf("%s: unexpected Space projection %v", name, got)
+		}
+	}
+	checkSpace("events_list", good("events_list", nil))
+	const id = "16426df6-a23d-4166-8a91-a573abdc355a"
+	checkSpace("event_create", good("event_create", args{"operation_id": id}))
+	res, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "event_create", Arguments: good("event_create", args{"operation_id": id, "title": " "})})
+	if err != nil || !res.IsError || res.Meta["sneat_event_create_error"] != string(KindInvalid) {
+		t.Fatalf("unexpected event creation error: %v %v", res, err)
 	}
 }
 
