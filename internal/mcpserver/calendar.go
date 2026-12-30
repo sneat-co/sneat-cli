@@ -9,7 +9,7 @@ import (
 )
 
 // Changing the resource URI invalidates cached views in hosts.
-const calendarURI = "ui://sneat/calendar-3.html"
+const calendarURI = "ui://sneat/calendar-4.html"
 
 // EditorURI presents contact search, contact profiles and happening details.
 const EditorURI = "ui://sneat/editor-2.html"

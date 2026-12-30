@@ -28,9 +28,14 @@
         background: var(--paper);
       }
       main {
-        padding: clamp(12px, 4vw, 23px);
+        --edge-space: 12px;
+        padding: var(--edge-space) clamp(12px, 4vw, 23px);
         max-width: 780px;
         margin: auto;
+      }
+      /* Keep week spacing inside the first and last content boxes. */
+      main:has(> .week-header) {
+        padding-block: 0;
       }
       header,
       footer,
@@ -43,10 +48,40 @@
       header {
         margin-bottom: 15px;
       }
+      .week-header {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        column-gap: 12px;
+        margin-bottom: 10px;
+        padding-block-start: var(--edge-space);
+      }
+      .week-controls,
+      .week-nav {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .week-nav {
+        gap: 4px;
+      }
+      .week-controls .plan-event {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
       footer {
         padding-top: 14px;
         border-top: 1px solid var(--line);
         margin-top: 12px;
+      }
+      .week-header ~ :is(footer, .warn):last-child {
+        padding-block-end: var(--edge-space);
+      }
+      .compose-actions {
+        justify-content: flex-end;
+        margin-top: 0;
       }
       h1,
       h2,
@@ -74,7 +109,6 @@
         font-weight: 720;
         color: var(--teal);
         text-transform: uppercase;
-        margin-bottom: 4px;
       }
       button,
       input {
@@ -266,12 +300,39 @@
       label input {
         font-weight: 400;
       }
+      @media (max-width: 680px) {
+        .week-header {
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 8px;
+        }
+        .week-header h1 {
+          grid-row: 2;
+          grid-column: 1 / -1;
+        }
+        .week-controls {
+          grid-column: 2;
+          grid-row: 1;
+        }
+      }
+      @media (max-width: 420px) {
+        .week-controls button,
+        .compose-actions button {
+          min-height: 44px;
+        }
+        .week-controls button {
+          min-width: 44px;
+        }
+        .week-controls .plan-event {
+          font-size: 21px;
+          line-height: 1;
+        }
+        .plan-label {
+          display: none;
+        }
+      }
       @media (max-width: 380px) {
         button {
           padding: 8px;
-        }
-        .nav {
-          width: 32px;
         }
         .day span {
           font-size: 10px;
@@ -489,7 +550,7 @@
         render();
       }
       function compose() {
-        root.replaceChildren(btn("‹ Back", render));
+        root.replaceChildren();
         const form = el("section"),
           title = el("input"),
           time = el("input"),
@@ -512,13 +573,19 @@
           l.append(input);
           form.append(l);
         }
-        const action = el("button", "primary", "Review in chat"),
+        const actions = el("footer", "compose-actions"),
+          cancel = btn("Cancel", () => {
+            render();
+            root.querySelector(".plan-event")?.focus({ preventScroll: true });
+          }),
+          action = el("button", "primary", "Review in chat"),
           hint = el(
             "p",
             "note",
             "One hour · " + zone() + " · Nothing is saved yet.",
           );
-        form.append(hint, action);
+        actions.append(cancel, action);
+        form.append(hint, actions);
         root.append(form);
         title.focus();
         action.onclick = async (ev) => {
@@ -536,6 +603,7 @@
             return;
           }
           action.disabled = true;
+          cancel.disabled = true;
           const draft = {
             title: title.value.trim(),
             start: date.value + "T" + time.value,
@@ -560,6 +628,7 @@
             hint.textContent =
               "Could not send this draft. Ask in chat to create it instead.";
             action.disabled = false;
+            cancel.disabled = false;
           }
         };
       }
@@ -652,16 +721,28 @@
         if (page.access === "read" && !page.happening_editor)
           foot.append(el("small", "", "Read only"));
         if (page.access !== "read" && page.access !== "none" && caps.message)
-          foot.append(btn("Plan another event", compose));
-        root.append(foot);
+          foot.append(btn("Plan another event", compose, "plan-event"));
+        if (foot.childElementCount) root.append(foot);
       }
       function agenda() {
         const start = monday(focusDay),
           end = shift(start, 6);
-        const head = el("header"),
-          intro = el("div", "grow");
-        intro.append(
-          el("p", "label", "Sneat  /  Calendar"),
+        const head = el("header", "week-header"),
+          controls = el("div", "week-controls"),
+          nav = el("div", "week-nav");
+        nav.append(
+          btn("‹", () => loadDay(shift(focusDay, -7)), "nav", "Previous week"),
+          btn("›", () => loadDay(shift(focusDay, 7)), "nav", "Next week"),
+        );
+        controls.append(nav);
+        if (page.access !== "read" && page.access !== "none" && caps.message) {
+          const plan = btn("+", compose, "primary plan-event", "Plan event");
+          plan.append(el("span", "plan-label", "Plan event"));
+          plan.title = "Plan event";
+          controls.append(plan);
+        }
+        head.append(
+          el("p", "label", "Sneat / Calendar"),
           el(
             "h1",
             "",
@@ -674,11 +755,7 @@
               " " +
               end.slice(0, 4),
           ),
-        );
-        head.append(
-          intro,
-          btn("‹", () => loadDay(shift(focusDay, -7)), "nav", "Previous week"),
-          btn("›", () => loadDay(shift(focusDay, 7)), "nav", "Next week"),
+          controls,
         );
         const strip = el("div", "days");
         let today = "";
@@ -777,21 +854,12 @@
           foot.append(btn("Load more events", () => loadDay(focusDay, true)));
         if (page.access === "read" && !page.happening_editor)
           foot.append(el("small", "", "Read only"));
-        if (page.access !== "read" && page.access !== "none" && caps.message)
-          foot.append(btn("+ Plan event", compose, "primary"));
-        foot.append(
-          el(
-            "small",
-            "",
-            busy
-              ? "Loading…"
-              : page.next_cursor
-                ? "Partial results"
-                : events.filter((e) => e.status !== "cancelled").length +
-                  " scheduled",
-          ),
-        );
-        root.append(foot);
+        if (busy || page.next_cursor) {
+          const status = el("small", "", busy ? "Loading…" : "Partial results");
+          status.role = "status";
+          foot.append(status);
+        }
+        if (foot.childElementCount) root.append(foot);
       }
       function render() {
         const restore = root.contains(document.activeElement);
@@ -891,7 +959,7 @@
                 height: Math.ceil(root.getBoundingClientRect().height),
               },
             }),
-          ).observe(root);
+          ).observe(root, { box: "border-box" });
         })
         .catch(() => {
           root.textContent = "Use the calendar details in chat.";
