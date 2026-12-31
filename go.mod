@@ -4,13 +4,13 @@ go 1.27.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.4.1
+	charm.land/bubbletea/v2 v2.4.2
 	charm.land/fang/v2 v2.1.0
 	charm.land/huh/v2 v2.0.3
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/lipgloss/v2 v2.1.2
 	cloud.google.com/go/firestore v1.30.0
 	github.com/bots-go-framework/bots-go-core v0.3.11
-	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/dal-go/dalgo v0.105.8
 	github.com/dal-go/dalgo2firestore v0.11.16
 	github.com/dal-go/dalgo2openvaultdb v0.4.30
@@ -31,7 +31,7 @@ require (
 	github.com/sneat-co/togethered/backend v0.19.0
 	github.com/sneat-co/trackus/backend v0.1.10-0.20261225110401-028af3dbf19d
 	github.com/spf13/cobra v1.10.2
-	github.com/strongo/aichat v0.15.16
+	github.com/strongo/aichat v0.15.17
 	github.com/strongo/buildinfo v0.3.17
 	github.com/strongo/cli-helpers v0.27.3
 	github.com/strongo/deviceauth v0.2.5
@@ -62,7 +62,7 @@ require (
 	github.com/catppuccin/go v0.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f // indirect
 	github.com/charmbracelet/x/exp/ordered v0.1.0 // indirect
 	github.com/charmbracelet/x/exp/slice v0.0.0-20250327172914-2fdc97757edf // indirect
 	github.com/charmbracelet/x/exp/strings v0.1.0 // indirect
