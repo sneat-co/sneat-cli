@@ -18,17 +18,17 @@ require (
 	github.com/gofrs/flock v0.13.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/sneat-co/calendarius/backend v0.27.0
-	github.com/sneat-co/contactus/backend v0.15.0
-	github.com/sneat-co/listus/backend v0.1.19-0.20261225110922-75a8664def20
-	github.com/sneat-co/sneat-ai-backend v0.11.73
-	github.com/sneat-co/sneat-core-modules v0.142.29
-	github.com/sneat-co/sneat-ext-contracts/calendarius v0.31.0
+	github.com/sneat-co/calendarius/backend v0.32.0
+	github.com/sneat-co/contactus/backend v0.19.5
+	github.com/sneat-co/listus/backend v0.1.19
+	github.com/sneat-co/sneat-ai-backend v0.12.5
+	github.com/sneat-co/sneat-core-modules v0.148.0
+	github.com/sneat-co/sneat-ext-contracts/calendarius v0.32.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
-	github.com/sneat-co/sneat-go-core v0.92.0
-	github.com/sneat-co/sneat-go-core/convo v0.0.0-20261225105400-0d8eb8a4fdd9
+	github.com/sneat-co/sneat-go-core v0.95.5
+	github.com/sneat-co/sneat-go-core/convo v0.1.0
 	github.com/sneat-co/sneat-go-core/convospec v0.1.3
-	github.com/sneat-co/togethered/backend v0.19.0
+	github.com/sneat-co/togethered/backend v0.20.19
 	github.com/sneat-co/trackus/backend v0.1.10-0.20261225110401-028af3dbf19d
 	github.com/spf13/cobra v1.10.2
 	github.com/strongo/aichat v0.15.17
